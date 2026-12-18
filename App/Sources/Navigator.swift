@@ -264,6 +264,12 @@ final class Navigator: NSObject, ObservableObject {
         return "Через \(rounded) \(lower)"
     }
 
+    /// Short spoken feedback for the handlebar menu: cuts off whatever is being said.
+    func announce(_ text: String) {
+        speech.stopSpeaking(at: .immediate)
+        say(text)
+    }
+
     private func say(_ text: String) {
         guard !text.isEmpty else { return }
         let session = AVAudioSession.sharedInstance()

@@ -61,8 +61,30 @@ final class SABClient: NSObject, ObservableObject {
     let ride = RideState()
     let nav: Navigator = MainActor.assumeIsolated { Navigator() }
     let weather: WeatherService = MainActor.assumeIsolated { WeatherService() }
-    /// Which page our dash screen shows. Menu/Back cycle it while drawing is on.
-    @Published var page: DashPage = .music
+    /// The joystick state machine (menu / music / volume / navigation / weather), as in RoadSync.
+    @Published private(set) var controls = RideControls()
+    /// Which byte each joystick direction sends; learned by calibration.
+    @Published private(set) var stickMap = StickMap.load()
+    private var holdTracker = HoldTracker()
+    /// Joystick calibration: the direction we are waiting for, and what was captured so far.
+    @Published private(set) var calibrationStep: Stick?
+    @Published private(set) var calibrationCaptured: [CapturedStick] = []
+    @Published private(set) var isCalibrating = false
+    struct CapturedStick: Identifiable, Equatable {
+        let stick: Stick
+        let raw: UInt8
+        var id: String { stick.rawValue }
+    }
+    /// Speak the mode / menu item when the dash can't show it (drawing off).
+    @Published var announceModes = UserDefaults.standard.object(forKey: "announceModes") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(announceModes, forKey: "announceModes") }
+    }
+
+    /// Which page our dash screen shows: the current mode. Setting it switches the mode.
+    var page: DashPage {
+        get { DashPage(controls.mode) }
+        set { controls.show(newValue.mode) }
+    }
     /// Runtime switch for drawing on the dash (Features.drawOnDash), off by default.
     @Published var drawEnabled = Features.drawOnDash {
         didSet {
@@ -91,7 +113,6 @@ final class SABClient: NSObject, ObservableObject {
     private var awaitingReceipt: (id: UInt8, since: Date)?
     private var receiptsLogged = 0
     private var autoPickFirstHonda = false
-    private var lastAction: (function: ButtonFunction, at: Date)?
     private var userDisconnected = false
     /// Set while a handshake is running, so autoConnect doesn't start a second one.
     private var flowRunning = false
@@ -162,7 +183,11 @@ final class SABClient: NSObject, ObservableObject {
         }
         nav.onLocation = { [weak self] location in self?.weather.refreshIfNeeded(at: location) }
         weather.onUpdate = { [weak self] in if self?.page == .weather { self?.pushScreen() } }
-        VolumeControl.shared.onUpdate = { [weak self] in if self?.page == .volume { self?.pushScreen() } }
+        VolumeControl.shared.onUpdate = { [weak self] in
+            guard let self else { return }
+            if self.controls.muted != VolumeControl.shared.muted { self.controls.muted = VolumeControl.shared.muted }
+            if self.page == .volume { self.pushScreen() }
+        }
     }
 
     private var lastNavStart: MKRoute?
@@ -171,12 +196,15 @@ final class SABClient: NSObject, ObservableObject {
     @MainActor
     func screen(for page: DashPage) -> LiveScreen {
         switch page {
+        case .menu:
+            return DashScreens.menu(highlighted: DashPage(controls.highlighted),
+                                    index: controls.menuIndex, count: RideControls.menuItems.count)
         case .music:
             ride.refresh()
             return DashScreens.music(playing: ride.isAudioPlaying)
         case .navigation: return DashScreens.navigation(nav.display)
         case .weather: return DashScreens.weather(weather.now)
-        case .volume: return DashScreens.volume(percent: VolumeControl.shared.percent)
+        case .volume: return DashScreens.volume(percent: VolumeControl.shared.percent, muted: VolumeControl.shared.muted)
         }
     }
 
@@ -201,36 +229,116 @@ final class SABClient: NSObject, ObservableObject {
         }
     }
 
-    /// What a handlebar press does. With drawing off it is exactly ScooterLink's mapping.
-    private func handleFunction(_ function: ButtonFunction) {
+    /// A joystick direction goes through the RideControls state machine.
+    @MainActor
+    private func handleStick(_ stick: Stick, _ event: HoldTracker.Event) {
+        let actions = controls.handle(stick, event)
+        if event == .hold { note("   ↳ hold \(stick.rawValue)") }
+        perform(actions)
+    }
+
+    /// Bytes that aren't joystick directions (dedicated keys, or before calibration).
+    @MainActor
+    private func handleOtherButton(_ function: ButtonFunction, _ event: HoldTracker.Event) {
         let log: (String) -> Void = { [weak self] in self?.note("   ↳ \($0)") }
-        if function == .volumeUp || function == .volumeDown {
-            Task { @MainActor in log(VolumeControl.shared.step(up: function == .volumeUp)) }
-            return
-        }
-        guard Features.drawOnDash, dashMode == .phone else { ButtonActions.handle(function, log: log); return }
-        switch (page, function) {
-        case (_, .menu), (_, .back):
-            page = page.next
-            log("page → \(page.title)")
-            if page == .weather {
-                Task { @MainActor in
-                    if let location = self.nav.location { self.weather.refreshIfNeeded(at: location) } else { self.nav.requestOneShotLocation() }
-                }
-            }
-        case (.volume, .previous), (.volume, .next):
-            Task { @MainActor in log(VolumeControl.shared.step(up: function == .previous)) }
-        case (.volume, .select):
-            page = .music
-        case (.navigation, .select):
-            Task { @MainActor in self.nav.repeatInstruction() }
-        case (.weather, .select):
-            Task { @MainActor in
-                if let location = self.nav.location { self.weather.refreshIfNeeded(at: location, force: true) }
-            }
+        switch function {
+        case .volumeUp, .volumeDown:
+            if event != .hold { log(VolumeControl.shared.step(up: function == .volumeUp)) }
+        case .menu:
+            if event == .press { controls.show(.menu); perform([.entered(.menu)]) }
+        case .modeSAB, .modeHU, .volumeMute:
+            break   // screen switching is handled on arrival; Mute brings our screen back
         default:
-            ButtonActions.handle(function, log: log)
+            if event == .press { ButtonActions.handle(function, log: log) }
         }
+    }
+
+    @MainActor
+    private func perform(_ actions: [RideControls.Action]) {
+        let log: (String) -> Void = { [weak self] in self?.note("   ↳ \($0)") }
+        let volume = VolumeControl.shared
+        for action in actions {
+            switch action {
+            case .previousTrack: log(MediaControl.send(.previous))
+            case .nextTrack: log(MediaControl.send(.next))
+            case .playPause: log(MediaControl.send(.togglePlayPause))
+            case .volumeUp: log(volume.step(up: true))
+            case .volumeDown: log(volume.step(up: false))
+            case .mute: log(volume.mute())
+            case .unmute: log(volume.unmute())
+            case .repeatInstruction: nav.repeatInstruction()
+            case .refreshWeather:
+                if let location = nav.location { weather.refreshIfNeeded(at: location, force: true) } else { nav.requestOneShotLocation() }
+            case .entered(let mode):
+                log("mode → \(mode.title)")
+                if mode == .weather {
+                    if let location = nav.location { weather.refreshIfNeeded(at: location) } else { nav.requestOneShotLocation() }
+                }
+                speak(mode == .menu ? "Меню. \(controls.highlighted.title)" : mode.title)
+            case .highlighted(let mode):
+                log("menu: \(mode.title)")
+                speak(mode.title)
+            }
+        }
+    }
+
+    /// Voice feedback for the menu, only when the dash isn't showing it.
+    @MainActor
+    private func speak(_ text: String) {
+        guard announceModes, !(Features.drawOnDash && dashMode == .phone) else { return }
+        nav.announce(text)
+    }
+
+    // MARK: Joystick calibration
+
+    func startCalibration() {
+        calibrationCaptured = []
+        calibrationStep = Stick.allCases.first
+        isCalibrating = true
+        holdTracker = HoldTracker()
+        note("Joystick calibration started")
+    }
+
+    func skipCalibrationStep() {
+        guard let step = calibrationStep else { return }
+        note("Calibration: skipped \(step.rawValue)")
+        advanceCalibration()
+    }
+
+    func cancelCalibration() {
+        isCalibrating = false
+        calibrationStep = nil
+        calibrationCaptured = []
+        note("Calibration cancelled")
+    }
+
+    func saveCalibration() {
+        let map = StickMap.from(captured: calibrationCaptured.map { ($0.stick, $0.raw) })
+        stickMap = map
+        map.save()
+        isCalibrating = false
+        calibrationStep = nil
+        note("Joystick map saved: " + Stick.allCases.map { "\($0.rawValue)=\(map.byte(for: $0).map { String(format: "%02X", $0) } ?? "-")" }.joined(separator: " "))
+    }
+
+    func resetStickMap() {
+        stickMap = .guess
+        UserDefaults.standard.removeObject(forKey: "stickMap")
+        note("Joystick map reset to the guess")
+    }
+
+    private func captureCalibration(_ raw: UInt8, _ event: HoldTracker.Event) {
+        guard event == .press, let step = calibrationStep else { return }
+        guard !StickMap.reserved.contains(raw) else { note("Calibration: \(String(format: "%02X", raw)) is a screen key, ignored"); return }
+        calibrationCaptured.append(CapturedStick(stick: step, raw: raw))
+        note("Calibration: \(step.rawValue) = \(String(format: "%02X", raw))")
+        advanceCalibration()
+    }
+
+    private func advanceCalibration() {
+        guard let step = calibrationStep, let i = Stick.allCases.firstIndex(of: step) else { return }
+        let next = Stick.allCases.index(after: i)
+        calibrationStep = next < Stick.allCases.endIndex ? Stick.allCases[next] : nil
     }
 
     // MARK: Public actions
@@ -848,15 +956,23 @@ extension SABClient: CBPeripheralDelegate {
             default:
                 break
             }
-            if let function = press.function {
-                // Holding a button makes the dash repeat it every ~0.2-0.4 s: act once per press.
-                let repeatsAllowed = Features.drawOnDash && page == .volume && (function == .previous || function == .next)
-                if !repeatsAllowed, let last = lastAction, last.function == function, Date().timeIntervalSince(last.at) < 0.45 {
-                    lastAction = (function, Date())
-                    return
+            // Holding a button repeats its byte every ~0.2-0.4 s: the tracker turns that into press / repeat / hold.
+            let event = holdTracker.feed(byte, at: press.time)
+            if isCalibrating {
+                captureCalibration(byte, event)
+                return
+            }
+            let handled: Bool = MainActor.assumeIsolated {
+                if let stick = stickMap.stick(for: byte) {
+                    handleStick(stick, event)
+                    return true
+                } else if let function = press.function {
+                    handleOtherButton(function, event)
+                    return true
                 }
-                lastAction = (function, Date())
-                handleFunction(function)
+                return false
+            }
+            if handled {
                 if Features.drawOnDash {
                     Task { @MainActor [weak self] in
                         try? await Task.sleep(nanoseconds: 600_000_000)

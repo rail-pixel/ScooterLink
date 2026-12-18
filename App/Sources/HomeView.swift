@@ -8,12 +8,12 @@ struct HomeView: View {
         ScrollView {
             VStack(spacing: 16) {
                 HeroCard()
+                Card { ControlsCardContent() }
                 NavigationEntryCard()
                 DashCard()
                 WeatherCard(weather: client.weather, nav: client.nav)
                 VolumeCard(volume: VolumeControl.shared)
                 LastPressCard()
-                ButtonMapCard()
                 Text("Включите зажигание — ScooterLink подключится сам. Не смахивайте приложение из переключателя: iOS не перезапустит закрытое приложение.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
@@ -312,7 +312,7 @@ private struct DashCard: View {
                 }
                 .pickerStyle(.segmented)
                 DashPreviewLive()
-                Text("На руле: Меню или Назад — следующая страница. «Выбор»: музыка — пауза, навигация — повторить подсказку, погода — обновить. На странице громкости вверх/вниз меняют громкость.")
+                Text("Приборка показывает текущий режим с руля: меню, музыку, громкость, навигацию или погоду. Переключается джойстиком (карточка «Руль») или здесь.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }

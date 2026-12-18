@@ -90,8 +90,9 @@ Live-экран: `01 ‖ id ‖ headerBg ‖ text(header) ‖ 02 ‖ bodyBg ‖ 
 - Навигация на Apple Maps (`Navigator.swift`, `Maneuver.swift`): поиск адреса, тап по карте, без платных дорог, ведение по GPS, перестроение, голос по-русски. Манёвр Apple Maps стоит в **конце** полилинии шага (проверено на маршруте Кута → Санур). Стрелка — по тексту подсказки (ru/en/id) + угол.
 - Погода: Open-Meteo (`Weather.swift`), без ключа.
 - Громкость: `MPVolumeView` (`VolumeControl.swift`), эксперимент.
-- Кнопки при включённом рисовании: Меню/Назад — следующая страница; «Выбор» — действие страницы; на «Громкости» вверх/вниз (Previous/Next) — громкость. При выключенном рисовании — исходная раскладка ScooterLink.
-- Тесты: `cd App && xcrun swiftc -o /tmp/sl-test Sources/SABCrypto.swift Sources/SABProtocol.swift Sources/DashScreen.swift Sources/DashPages.swift Sources/Maneuver.swift Sources/LogFile.swift Tests/RouteFixture.swift Tests/main.swift && /tmp/sl-test`.
+- Руль как в RoadSync (`RideControls.swift`, чистая машина состояний + тесты): MENU (вверх/вниз — пункты, вправо/центр — открыть), MUSIC (вверх — пред., вниз — след., вправо — пауза, влево — меню), VOLUME (вверх/вниз, удержание вниз ≥0.8 с — mute, короткое после mute — вернуть звук), NAVIGATION/WEATHER (вправо — повтор подсказки/обновить). Удержание = автоповтор байта (`HoldTracker`). Байт→направление — `StickMap`, задаётся мастером «Настроить джойстик» на байке; до этого угадано (01 вверх, 02 вниз, 03 влево, 04 вправо). Когда приборка не показывает экран — пункты меню озвучиваются.
+- Подключение: пауза 1 с, 3 повтора рукопожатия, переподключение с нуля, восстановление pending connect, журнал в файле `Documents/ScooterLink-log.txt`.
+- Тесты: `cd App && xcrun swiftc -o /tmp/sl-test Sources/SABCrypto.swift Sources/SABProtocol.swift Sources/DashScreen.swift Sources/DashPages.swift Sources/RideControls.swift Sources/Maneuver.swift Sources/LogFile.swift Tests/RouteFixture.swift Tests/main.swift && /tmp/sl-test`.
 
 **На байке не проверено ничего из рисования.** Порядок первого теста: кнопки → один кадр «Музыка» → «Навигация» → «Погода» → «Громкость», по одному, смотреть квитанцию в «Журнале».
 

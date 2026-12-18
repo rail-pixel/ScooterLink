@@ -1,14 +1,35 @@
 import Foundation
 
-/// The pages our dash screen can show. Menu (and Back, while drawing is on) cycles through them.
+/// The pages our dash screen can show: the menu and one per mode (RideControls).
 enum DashPage: Int, CaseIterable, Identifiable {
-    case music, navigation, weather, volume
+    case menu, music, navigation, weather, volume
+
+    init(_ mode: RideMode) {
+        switch mode {
+        case .menu: self = .menu
+        case .music: self = .music
+        case .navigation: self = .navigation
+        case .weather: self = .weather
+        case .volume: self = .volume
+        }
+    }
+
+    var mode: RideMode {
+        switch self {
+        case .menu: return .menu
+        case .music: return .music
+        case .navigation: return .navigation
+        case .weather: return .weather
+        case .volume: return .volume
+        }
+    }
 
     var id: Int { rawValue }
 
     /// Phone UI title.
     var title: String {
         switch self {
+        case .menu: return "Меню"
         case .music: return "Музыка"
         case .navigation: return "Навигация"
         case .weather: return "Погода"
@@ -16,8 +37,30 @@ enum DashPage: Int, CaseIterable, Identifiable {
         }
     }
 
+    /// Dash label (ASCII only).
+    var dashTitle: String {
+        switch self {
+        case .menu: return "Menu"
+        case .music: return "Music"
+        case .navigation: return "Navigation"
+        case .weather: return "Weather"
+        case .volume: return "Volume"
+        }
+    }
+
+    var dashIcon: UInt8 {
+        switch self {
+        case .menu: return DashIcon.none
+        case .music: return DashIcon.musicPlayer
+        case .navigation: return DashIcon.navigation
+        case .weather: return DashIcon.partlyCloudy
+        case .volume: return DashIcon.volume
+        }
+    }
+
     var symbol: String {
         switch self {
+        case .menu: return "list.bullet"
         case .music: return "music.note"
         case .navigation: return "arrow.triangle.turn.up.right.diamond.fill"
         case .weather: return "cloud.sun.fill"
@@ -25,7 +68,6 @@ enum DashPage: Int, CaseIterable, Identifiable {
         }
     }
 
-    var next: DashPage { DashPage(rawValue: (rawValue + 1) % DashPage.allCases.count) ?? .music }
 }
 
 /// What the navigation page shows: the next manoeuvre.
@@ -104,12 +146,22 @@ enum DashScreens {
                           contentIcon: now.icon, colors: .neutral)
     }
 
-    /// Up/down change the volume on this page.
-    static func volume(percent: Int?) -> LiveScreen {
+    /// Menu: up/down move the highlight, right enters. Shows the highlighted item and its place.
+    static func menu(highlighted: DashPage, index: Int, count: Int) -> LiveScreen {
+        LiveScreen(header: "Menu",
+                   line1: highlighted.dashTitle,
+                   line2: "\(index + 1)/\(count)",
+                   left: nil, right: nil,   // no "empty icon" frames: unverified on the dash
+                   contentIcon: highlighted.dashIcon,
+                   colors: .theme)
+    }
+
+    /// Up/down change the volume on this page; holding down mutes.
+    static func volume(percent: Int?, muted: Bool = false) -> LiveScreen {
         let level: Int
-        if let percent { level = percent <= 0 ? 0 : ((min(100, percent) - 1) * 5) / 100 + 1 } else { level = 0 }
+        if let percent, !muted { level = percent <= 0 ? 0 : ((min(100, percent) - 1) * 5) / 100 + 1 } else { level = 0 }
         return LiveScreen(header: "Volume",
-                          line1: percent.map { "\($0)%" } ?? "?",
+                          line1: muted ? "Muted" : (percent.map { "\($0)%" } ?? "?"),
                           line2: nil,
                           left: DashAction(frame: DashIcon.arrowUp, icon: DashIcon.volumeUp),
                           right: DashAction(frame: DashIcon.arrowDown, icon: DashIcon.volumeDown),

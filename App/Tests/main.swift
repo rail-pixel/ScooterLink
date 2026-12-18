@@ -139,4 +139,75 @@ do {
     log.clear()
     check(log.contents().isEmpty, "log file clears")
 }
+
+// MARK: Task 2: joystick, hold detection, RoadSync-style modes
+
+do {
+    let t0 = Date(timeIntervalSince1970: 1000)
+    var tracker = HoldTracker()
+    check(tracker.feed(0x02, at: t0) == .press, "hold: first byte is a press")
+    check(tracker.feed(0x02, at: t0 + 0.3) == .repeated(held: false), "hold: same byte 0.3 s later is a repeat")
+    check(tracker.feed(0x02, at: t0 + 0.6) == .repeated(held: false), "hold: still under 0.8 s")
+    check(tracker.feed(0x02, at: t0 + 0.9) == .hold, "hold: reported once past 0.8 s")
+    check(tracker.feed(0x02, at: t0 + 1.2) == .repeated(held: true), "hold: later repeats are marked held")
+    check(tracker.feed(0x02, at: t0 + 2.5) == .press, "hold: a gap means a new press")
+    check(tracker.feed(0x01, at: t0 + 2.6) == .press, "hold: another byte is a new press")
+}
+
+do {
+    var c = RideControls()
+    check(c.mode == .music, "controls start in music")
+    check(c.handle(.up, .press) == [.previousTrack], "music: up = previous track")
+    check(c.handle(.down, .press) == [.nextTrack], "music: down = next track")
+    check(c.handle(.right, .press) == [.playPause], "music: right = play/pause")
+    check(c.handle(.down, .repeated(held: false)).isEmpty, "music: held down skips only one track")
+    check(c.handle(.left, .press) == [.entered(.menu)] && c.mode == .menu, "music: left = menu")
+    check(c.highlighted == .music, "menu opens on the mode we came from")
+    check(c.handle(.down, .press) == [.highlighted(.volume)], "menu: down moves to Volume")
+    check(c.handle(.up, .press) == [.highlighted(.music)], "menu: up moves back")
+    check(c.handle(.up, .press) == [.highlighted(.weather)], "menu: up wraps to the last item")
+    check(c.handle(.down, .press) == [.highlighted(.music)] && c.handle(.down, .press) == [.highlighted(.volume)], "menu: down wraps")
+    check(c.handle(.right, .press) == [.entered(.volume)] && c.mode == .volume, "menu: right enters Volume")
+
+    check(c.handle(.up, .press) == [.volumeUp], "volume: up = louder")
+    check(c.handle(.up, .repeated(held: false)) == [.volumeUp], "volume: holding up keeps going")
+    check(c.handle(.down, .press) == [.volumeDown], "volume: down = quieter")
+    check(c.handle(.down, .repeated(held: false)).isEmpty, "volume: down repeats wait for the hold")
+    check(c.handle(.down, .hold) == [.mute] && c.muted, "volume: long hold down = mute")
+    check(c.handle(.down, .repeated(held: true)).isEmpty, "volume: still holding after mute does nothing")
+    check(c.handle(.up, .press) == [.unmute] && !c.muted, "volume: after mute, short up brings sound back")
+    _ = c.handle(.down, .press); _ = c.handle(.down, .hold)
+    check(c.handle(.down, .press) == [.unmute] && !c.muted, "volume: after mute, short down brings sound back")
+    check(c.handle(.left, .press) == [.entered(.menu)] && c.highlighted == .volume, "volume: left = menu on Volume")
+
+    _ = c.handle(.down, .press)
+    check(c.handle(.center, .press) == [.entered(.navigation)], "menu: centre enters too")
+    check(c.handle(.right, .press) == [.repeatInstruction], "navigation: right repeats the prompt")
+    check(c.handle(.up, .press).isEmpty, "navigation: up does nothing")
+    c.show(.weather)
+    check(c.mode == .weather && c.handle(.right, .press) == [.refreshWeather], "weather: right refreshes")
+    check(c.handle(.left, .hold).isEmpty, "holds outside volume do nothing")
+}
+
+do {
+    check(StickMap.guess.stick(for: 0x01) == .up && StickMap.guess.stick(for: 0x03) == .left, "guessed map: 01 up, 03 left")
+    let map = StickMap.from(captured: [(.up, 0x05), (.down, 0x06), (.left, 0x01), (.right, 0x02), (.center, 0x02)])
+    check(map.calibrated && map.stick(for: 0x05) == .up && map.stick(for: 0x01) == .left, "calibrated map from captured bytes")
+    check(map.stick(for: 0x02) == .right, "a byte captured twice stays with the first direction")
+    check(StickMap.from(captured: [(.up, 0x09)]).stick(for: 0x09) == nil, "screen keys are never directions")
+    let defaults = UserDefaults(suiteName: "sl-test-\(UUID().uuidString)")!
+    map.save(defaults)
+    check(StickMap.load(defaults) == map, "stick map survives a relaunch")
+}
+
+do {
+    let menu = DashScreens.menu(highlighted: .volume, index: 1, count: 4)
+    check(menu.header == "Menu" && menu.line1 == "Volume" && menu.line2 == "2/4" && menu.contentIcon == DashIcon.volume, "menu frame shows the highlighted item")
+    check(menu.colors == .theme && menu.left == nil && menu.right == nil, "menu frame: stock colours, no action frames")
+    let bytes = [UInt8](menu.encode(requestId: 1))
+    check(bytes.first == 0x01, "menu frame is a screen command (01)")
+    let muted = DashScreens.volume(percent: 50, muted: true)
+    check(muted.line1 == "Muted" && muted.contentIcon == DashIcon.volumeLevel(0), "muted volume frame")
+    for page in DashPage.allCases { check(DashPage(page.mode) == page, "page <-> mode round trip: \(page.title)") }
+}
 exit(failures == 0 ? 0 : 1)
