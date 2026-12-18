@@ -10,7 +10,7 @@ struct HomeView: View {
                 HeroCard()
                 LastPressCard()
                 ButtonMapCard()
-                Text("Turn the key and ScooterLink connects by itself. Keep it in the app switcher: iOS won't relaunch an app you swipe away.")
+                Text("Включите зажигание — ScooterLink подключится сам. Не смахивайте приложение из переключателя: iOS не перезапустит закрытое приложение.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -48,19 +48,19 @@ extension SABClient {
     var status: ConnectionStatus {
         switch phase {
         case .idle:
-            return .init(title: "Waiting for your scooter", detail: "Turn the ignition on", symbol: "key.horizontal.fill", tone: .waiting)
+            return .init(title: "Ждём скутер", detail: "Включите зажигание", symbol: "key.horizontal.fill", tone: .waiting)
         case .scanning:
-            return .init(title: "Looking for your scooter", detail: "Keep the phone close to the bike", symbol: "dot.radiowaves.left.and.right", tone: .working)
+            return .init(title: "Ищем скутер", detail: "Держите телефон рядом с байком", symbol: "dot.radiowaves.left.and.right", tone: .working)
         case .connecting:
-            return .init(title: "Connecting…", detail: connectedName ?? "Honda BTU", symbol: "link", tone: .working)
+            return .init(title: "Подключение…", detail: connectedName ?? "Honda BTU", symbol: "link", tone: .working)
         case .securing, .assigning:
-            return .init(title: "Pairing…", detail: "Setting up the handlebar buttons", symbol: "lock.shield.fill", tone: .working)
+            return .init(title: "Сопряжение…", detail: "Настраиваем кнопки на руле", symbol: "lock.shield.fill", tone: .working)
         case .ready where dashMode == .phone:
-            return .init(title: "Ready to ride", detail: "Buttons control your music", symbol: "checkmark.circle.fill", tone: .good)
+            return .init(title: "Можно ехать", detail: "Кнопки управляют музыкой", symbol: "checkmark.circle.fill", tone: .good)
         case .ready:
-            return .init(title: "Connected", detail: "Dash is on its own screen. Press Mute to switch", symbol: "rectangle.on.rectangle", tone: .warning)
+            return .init(title: "Подключено", detail: "На приборке штатный экран. Нажмите Mute, чтобы переключить", symbol: "rectangle.on.rectangle", tone: .warning)
         case .failed:
-            return .init(title: "Something went wrong", detail: "Open Diagnostics for details", symbol: "exclamationmark.triangle.fill", tone: .bad)
+            return .init(title: "Что-то пошло не так", detail: "Подробности — в Диагностике", symbol: "exclamationmark.triangle.fill", tone: .bad)
         }
     }
 }
@@ -94,7 +94,7 @@ private struct HeroCard: View {
                 .overlay(alignment: .bottomLeading) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("ScooterLink").font(.system(.title, design: .rounded).weight(.bold))
-                        Text(client.connectedName ?? "Honda PCX").font(.subheadline).opacity(0.85)
+                        Text("Honda ADV160").font(.subheadline).opacity(0.85)
                     }
                     .foregroundStyle(.white)
                     .padding(16)
@@ -123,7 +123,7 @@ private struct HeroCard: View {
                 Button {
                     client.ensurePhoneScreen()
                 } label: {
-                    Label("Show phone screen on dash", systemImage: "iphone.gen3")
+                    Label("Показать экран телефона на приборке", systemImage: "iphone.gen3")
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
@@ -174,14 +174,14 @@ private struct LastPressCard: View {
                         .contentTransition(.symbolEffect(.replace))
                 }
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("LAST BUTTON").font(.caption.weight(.semibold)).foregroundStyle(.secondary).tracking(1.2)
+                    Text("ПОСЛЕДНЯЯ КНОПКА").font(.caption.weight(.semibold)).foregroundStyle(.secondary).tracking(1.2)
                     if let press, let function = press.function {
                         Text(function.label).font(.title3.weight(.semibold))
-                        Text("\(function.action) · \(press.time, style: .relative) ago")
+                        Text("\(function.action) · \(press.time, style: .relative) назад")
                             .font(.subheadline).foregroundStyle(.secondary)
                     } else {
-                        Text("Press a handlebar button").font(.title3.weight(.semibold))
-                        Text("It shows up here").font(.subheadline).foregroundStyle(.secondary)
+                        Text("Нажмите кнопку на руле").font(.title3.weight(.semibold))
+                        Text("Она появится здесь").font(.subheadline).foregroundStyle(.secondary)
                     }
                 }
                 Spacer(minLength: 0)
@@ -197,7 +197,7 @@ private struct ButtonMapCard: View {
     var body: some View {
         Card {
             VStack(alignment: .leading, spacing: 14) {
-                Text("BUTTONS").font(.caption.weight(.semibold)).foregroundStyle(.secondary).tracking(1.2)
+                Text("КНОПКИ").font(.caption.weight(.semibold)).foregroundStyle(.secondary).tracking(1.2)
                 ForEach(rows, id: \.rawValue) { function in
                     HStack(spacing: 12) {
                         Image(systemName: function.symbol)
@@ -231,14 +231,14 @@ extension ButtonFunction {
     /// What the button does in ScooterLink.
     var action: String {
         switch self {
-        case .select, .back: return "Play / pause"
-        case .next: return "Next track"
-        case .previous: return "Previous track"
-        case .volumeMute: return "Phone screen"
+        case .select, .back: return "Пауза / пуск"
+        case .next: return "Следующий трек"
+        case .previous: return "Предыдущий трек"
+        case .volumeMute: return "Экран телефона"
         case .menu: return "—"
         case .volumeUp, .volumeDown: return "—"
-        case .modeSAB: return "Phone screen on"
-        case .modeHU: return "Scooter screen on"
+        case .modeSAB: return "Включён экран телефона"
+        case .modeHU: return "Включён экран скутера"
         }
     }
 }

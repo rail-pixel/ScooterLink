@@ -22,7 +22,7 @@ targets:
         TARGETED_DEVICE_FAMILY: "1"
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: ScooterLink
-        INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription: ScooterLink connects to your Honda dashboard over Bluetooth to read the handlebar buttons.
+        INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription: ScooterLink подключается к приборке Honda по Bluetooth, чтобы читать кнопки на руле.
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
     info:

@@ -10,6 +10,7 @@ struct ScooterLinkApp: App {
                 .environmentObject(client)
                 .preferredColorScheme(.dark)
                 .tint(.orange)
+                .environment(\.locale, Locale(identifier: "ru_RU"))
         }
     }
 }
@@ -30,11 +31,11 @@ struct ContentView: View {
                     }
                     ToolbarItem(placement: .topBarTrailing) {
                         Menu {
-                            Button("Reconnect", systemImage: "arrow.clockwise") { client.reconnectLast() }
-                            Button("Show phone screen on dash", systemImage: "iphone.gen3") { client.ensurePhoneScreen() }
+                            Button("Переподключить", systemImage: "arrow.clockwise") { client.reconnectLast() }
+                            Button("Экран телефона на приборке", systemImage: "iphone.gen3") { client.ensurePhoneScreen() }
                             Divider()
-                            Button("Disconnect", systemImage: "xmark.circle") { client.disconnect() }
-                            Button("Forget scooter key", systemImage: "key.slash", role: .destructive) { client.forgetKey() }
+                            Button("Отключить", systemImage: "xmark.circle") { client.disconnect() }
+                            Button("Забыть ключ скутера", systemImage: "key.slash", role: .destructive) { client.forgetKey() }
                         } label: { Image(systemName: "ellipsis.circle") }
                     }
                 }
@@ -50,9 +51,9 @@ struct DiagnosticsView: View {
     var body: some View {
         VStack(spacing: 0) {
             Picker("", selection: $tab) {
-                Text("Devices").tag(0)
-                Text("Buttons").tag(1)
-                Text("Log").tag(2)
+                Text("Устройства").tag(0)
+                Text("Кнопки").tag(1)
+                Text("Журнал").tag(2)
             }
             .pickerStyle(.segmented)
             .padding(.horizontal)
@@ -63,7 +64,7 @@ struct DiagnosticsView: View {
             default: LogView()
             }
         }
-        .navigationTitle("Diagnostics")
+        .navigationTitle("Диагностика")
         .navigationBarTitleDisplayMode(.inline)
     }
 }
@@ -77,7 +78,7 @@ struct ButtonsView: View {
                 VStack(spacing: 8) {
                     Image(systemName: last.function?.symbol ?? "questionmark")
                         .font(.system(size: 64, weight: .semibold))
-                    Text(last.function?.label ?? "Unknown 0x\(String(format: "%02X", last.raw))")
+                    Text(last.function?.label ?? "Неизвестная 0x\(String(format: "%02X", last.raw))")
                         .font(.title.bold())
                     Text(last.time, style: .time).font(.caption).foregroundStyle(.secondary)
                 }
@@ -88,13 +89,13 @@ struct ButtonsView: View {
                 .id(last.id)
                 .transition(.scale.combined(with: .opacity))
             } else {
-                ContentUnavailableView("No presses yet",
+                ContentUnavailableView("Нажатий пока нет",
                                        systemImage: "hand.tap",
-                                       description: Text("Connect in Devices, then press each handlebar button."))
+                                       description: Text("Подключитесь во вкладке «Устройства» и нажмите каждую кнопку на руле."))
             }
 
             List {
-                Section("Seen so far") {
+                Section("Уже нажимали") {
                     ForEach(ButtonFunction.allCases, id: \.rawValue) { function in
                         let count = client.presses.filter { $0.raw == function.rawValue }.count
                         HStack {
@@ -121,15 +122,15 @@ struct DevicesView: View {
         List {
             Section {
                 if client.phase == .scanning {
-                    Button("Stop scanning", systemImage: "stop.circle") { client.stopScan() }
+                    Button("Остановить поиск", systemImage: "stop.circle") { client.stopScan() }
                 } else {
-                    Button("Scan for scooter", systemImage: "dot.radiowaves.left.and.right") { client.startScan() }
+                    Button("Искать скутер", systemImage: "dot.radiowaves.left.and.right") { client.startScan() }
                 }
-                Toggle("Show all Bluetooth devices", isOn: $client.showAllDevices)
+                Toggle("Показывать все Bluetooth-устройства", isOn: $client.showAllDevices)
             } footer: {
-                Text("Before the first connect: delete the RoadSync phone pairing on the PCX dashboard, so the scooter accepts this app's key.")
+                Text("Перед первым подключением удалите сопряжение RoadSync с телефоном в меню приборки ADV160, иначе скутер не примет ключ этого приложения.")
             }
-            Section("Found") {
+            Section("Найдено") {
                 ForEach(client.devices.filter { client.showAllDevices || $0.isHonda }) { device in
                     Button {
                         client.connect(device)
@@ -157,10 +158,10 @@ struct LogView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                ShareLink(item: client.logText) { Label("Share log", systemImage: "square.and.arrow.up") }
+                ShareLink(item: client.logText) { Label("Поделиться журналом", systemImage: "square.and.arrow.up") }
                 Spacer()
-                Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = client.logText }
-                Button("Clear", systemImage: "trash", role: .destructive) { client.clearLog() }
+                Button("Копировать", systemImage: "doc.on.doc") { UIPasteboard.general.string = client.logText }
+                Button("Очистить", systemImage: "trash", role: .destructive) { client.clearLog() }
             }
             .padding(.horizontal)
             .padding(.bottom, 6)

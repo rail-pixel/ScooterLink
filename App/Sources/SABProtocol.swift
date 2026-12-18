@@ -75,16 +75,16 @@ enum ButtonFunction: UInt8, CaseIterable {
 
     var label: String {
         switch self {
-        case .previous: return "Previous"
-        case .next: return "Next"
-        case .back: return "Back"
-        case .select: return "Select"
-        case .volumeUp: return "Volume +"
-        case .volumeDown: return "Volume −"
+        case .previous: return "Предыдущий"
+        case .next: return "Следующий"
+        case .back: return "Назад"
+        case .select: return "Выбор"
+        case .volumeUp: return "Громкость +"
+        case .volumeDown: return "Громкость −"
         case .volumeMute: return "Mute"
-        case .menu: return "Menu"
-        case .modeSAB: return "Mode: phone screen"
-        case .modeHU: return "Mode: scooter screen"
+        case .menu: return "Меню"
+        case .modeSAB: return "Режим: экран телефона"
+        case .modeHU: return "Режим: экран скутера"
         }
     }
 
