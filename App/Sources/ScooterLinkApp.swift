@@ -3,11 +3,21 @@ import SwiftUI
 @main
 struct ScooterLinkApp: App {
     @StateObject private var client = SABClient()
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
         WindowGroup {
             ContentView()
                 .environmentObject(client)
+                .onChange(of: scenePhase) { _, phase in
+                    switch phase {
+                    case .active:
+                        client.noteLifecycle("App opened")
+                        client.autoConnect()   // finishes a setup that got stuck while we were away
+                    case .background: client.noteLifecycle("App in background")
+                    default: break
+                    }
+                }
                 .preferredColorScheme(.dark)
                 .tint(.orange)
                 .environment(\.locale, Locale(identifier: "ru_RU"))
@@ -98,6 +108,22 @@ struct ButtonsView: View {
             }
 
             List {
+                Section {
+                    ForEach(client.presses.prefix(60)) { press in
+                        HStack {
+                            Text(press.time, format: .dateTime.hour().minute().second().secondFraction(.fractional(3)))
+                            Text(press.bytes.isEmpty ? String(format: "%02X", press.raw) : press.bytes.hex).bold()
+                            Spacer()
+                            Text(press.sincePrevious.map { "+\($0) мс" } ?? "")
+                                .foregroundStyle(.secondary)
+                        }
+                        .font(.system(.footnote, design: .monospaced))
+                    }
+                } header: {
+                    Text("Сырые байты")
+                } footer: {
+                    Text("Нажмите по очереди вверх, вниз, влево, вправо, центр, потом подержите каждое по 2 секунды. Всё пишется в журнал, отправьте его кнопкой «Поделиться журналом».")
+                }
                 Section("Уже нажимали") {
                     ForEach(ButtonFunction.allCases, id: \.rawValue) { function in
                         let count = client.presses.filter { $0.raw == function.rawValue }.count
@@ -161,9 +187,9 @@ struct LogView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                ShareLink(item: client.logText) { Label("Поделиться журналом", systemImage: "square.and.arrow.up") }
+                ShareLink(item: client.logFile.url) { Label("Поделиться журналом", systemImage: "square.and.arrow.up") }
                 Spacer()
-                Button("Копировать", systemImage: "doc.on.doc") { UIPasteboard.general.string = client.logText }
+                Button("Копировать", systemImage: "doc.on.doc") { UIPasteboard.general.string = client.logFile.contents() }
                 Button("Очистить", systemImage: "trash", role: .destructive) { client.clearLog() }
             }
             .padding(.horizontal)

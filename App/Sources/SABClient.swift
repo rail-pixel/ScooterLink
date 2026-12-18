@@ -22,6 +22,10 @@ struct ButtonPress: Identifiable {
     let id = UUID()
     let time = Date()
     let raw: UInt8
+    /// The whole notification, in case the ADV160 sends more than one byte.
+    var bytes = Data()
+    /// Milliseconds since the previous notification (nil for the first one).
+    var sincePrevious: Int?
     var function: ButtonFunction? { ButtonFunction(rawValue: raw) }
 }
 
@@ -89,11 +93,24 @@ final class SABClient: NSObject, ObservableObject {
     private var autoPickFirstHonda = false
     private var lastAction: (function: ButtonFunction, at: Date)?
     private var userDisconnected = false
+    /// Set while a handshake is running, so autoConnect doesn't start a second one.
+    private var flowRunning = false
+    /// Full reconnects after repeated setup failures; reset once setup succeeds.
+    private var restarts = 0
+    /// Shown on the home screen when the dash refused our key.
+    @Published private(set) var keyProblem: String?
+    let logFile = LogFile()
 
     private static let lastDeviceKey = "lastScooterIdentifier"
 
     struct GATTError: Error, CustomStringConvertible {
         let description: String
+    }
+
+    /// The dash refused our key (or holds someone else's): retrying won't help, the rider must re-pair.
+    struct KeyProblem: Error {
+        let detail: String
+        static let userMessage = "Ключ не принят. Удалите сопряжение на приборке и подключитесь заново. Проверьте, что приложение Honda RoadSync удалено."
     }
 
     override init() {
@@ -102,6 +119,19 @@ final class SABClient: NSObject, ObservableObject {
                                    options: [CBCentralManagerOptionShowPowerAlertKey: true,
                                              CBCentralManagerOptionRestoreIdentifierKey: "scooterlink.central"])
         wireSources()
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
+        note("=== ScooterLink \(version) started ===")
+    }
+
+    /// App lifecycle goes into the log too: after a ride it shows whether iOS kept us alive.
+    func noteLifecycle(_ text: String) { note(text) }
+
+    /// Starts the handshake on a connected peripheral, replacing any running one.
+    @MainActor
+    private func startFlow(_ p: CBPeripheral, why: String) {
+        note(why)
+        flow?.cancel()
+        flow = Task { @MainActor in await self.runFlow(p) }
     }
 
     /// Navigation, weather and volume changes redraw the dash (from their own callbacks, because
@@ -230,7 +260,15 @@ final class SABClient: NSObject, ObservableObject {
     /// otherwise leaves a pending connect (iOS completes it when the ignition comes on,
     /// even with the app in the background). Without a remembered scooter, scans for one.
     func autoConnect() {
-        guard central.state == .poweredOn, peripheral?.state != .connected, peripheral?.state != .connecting else { return }
+        guard central.state == .poweredOn else { return }
+        // Linked but the handshake never finished (dash not ready at ignition, timeout…): run it again.
+        if let p = peripheral, p.state == .connected {
+            if phase != .ready, !flowRunning, !userDisconnected {
+                MainActor.assumeIsolated { startFlow(p, why: "Connected but not set up: running setup again") }
+            }
+            return
+        }
+        guard peripheral?.state != .connecting else { return }
         if let p = central.retrieveConnectedPeripherals(withServices: SAB.customServices).first {
             note("Scooter already linked by iOS, attaching")
             connect(ScannedScooter(peripheral: p, name: p.name ?? "Scooter", rssi: 0, isHonda: true))
@@ -246,6 +284,12 @@ final class SABClient: NSObject, ObservableObject {
     }
 
     func reconnectLast() {
+        if let p = peripheral, p.state == .connected {
+            userDisconnected = false
+            restarts = 0
+            MainActor.assumeIsolated { startFlow(p, why: "Running setup again (asked from the menu)") }
+            return
+        }
         guard let string = UserDefaults.standard.string(forKey: Self.lastDeviceKey),
               let uuid = UUID(uuidString: string),
               let p = central.retrievePeripherals(withIdentifiers: [uuid]).first
@@ -301,6 +345,8 @@ final class SABClient: NSObject, ObservableObject {
     func clearLog() {
         log = []
         presses = []
+        logFile.clear()
+        note("Log cleared")
     }
 
     var logText: String {
@@ -311,31 +357,70 @@ final class SABClient: NSObject, ObservableObject {
 
     // MARK: Connection flow
 
+    /// Seconds to let the dash finish booting before the handshake (it may not answer right
+    /// after the ignition comes on), and between retries.
+    static let settleDelay: UInt64 = 1_000_000_000
+    static let retryDelay: UInt64 = 2_000_000_000
+    static let attemptsPerConnection = 3
+    static let maxRestarts = 2
+
     @MainActor
     private func runFlow(_ p: CBPeripheral) async {
+        flowRunning = true
         beginSetupTime()
-        do {
-            try await discoverEverything(p)
-            await readVehicleInfo(p)
-            phase = .securing
-            try await secure(p)
-            phase = .assigning
-            try await assignButtons(p)
-            try await subscribeData(p)
-            phase = .ready
-            readyAt = Date()
-            phoneScreenAttempts = 0
-            lastPhoneScreenRequest = nil
-            note("✅ Ready. Press every handlebar button once and watch the list.")
-            ensurePhoneScreen()
-            endSetupTime()
-        } catch is CancellationError {
-            note("Flow cancelled")
-            endSetupTime()
-        } catch {
+        defer { flowRunning = false; endSetupTime() }
+        keyProblem = nil
+        for attempt in 1...Self.attemptsPerConnection {
+            do {
+                phase = .connecting
+                try await Task.sleep(nanoseconds: attempt == 1 ? Self.settleDelay : Self.retryDelay)
+                if attempt > 1 { note("Setup attempt \(attempt) of \(Self.attemptsPerConnection)") }
+                notificationBuffer = [:]
+                try await discoverEverything(p)
+                await readVehicleInfo(p)
+                phase = .securing
+                try await secure(p)
+                phase = .assigning
+                try await assignButtons(p)
+                try await subscribeData(p)
+                phase = .ready
+                readyAt = Date()
+                restarts = 0
+                phoneScreenAttempts = 0
+                lastPhoneScreenRequest = nil
+                note("✅ Ready. Press every handlebar button once and watch the list.")
+                ensurePhoneScreen()
+                return
+            } catch is CancellationError {
+                note("Flow cancelled")
+                return
+            } catch let problem as KeyProblem {
+                // Retrying can't help: the dash holds another key.
+                phase = .failed
+                keyProblem = KeyProblem.userMessage
+                note("Stopped: \(problem.detail)", error: true)
+                note(KeyProblem.userMessage, error: true)
+                return
+            } catch {
+                if Task.isCancelled { note("Flow cancelled"); return }   // disconnected or replaced
+                note("Setup attempt \(attempt) failed: \(error)", error: true)
+                failAllWaiters(GATTError(description: "setup restarted"))
+                guard p.state == .connected else {
+                    // didDisconnect leaves a pending connect; setup runs again on didConnect.
+                    phase = .failed
+                    return
+                }
+            }
+        }
+        // Still linked but setup keeps failing: drop the link and start from scratch.
+        if restarts < Self.maxRestarts, !userDisconnected {
+            restarts += 1
+            note("Setup failed \(Self.attemptsPerConnection) times: reconnecting from scratch (\(restarts)/\(Self.maxRestarts))", error: true)
+            phase = .connecting
+            central.cancelPeripheralConnection(p)   // didDisconnect puts back a pending connect
+        } else {
             phase = .failed
-            note("Stopped: \(error)", error: true)
-            endSetupTime()
+            note("Giving up for now. Menu → «Переподключить», or turn the ignition off and on.", error: true)
         }
     }
 
@@ -356,9 +441,11 @@ final class SABClient: NSObject, ObservableObject {
     @MainActor
     private func discoverEverything(_ p: CBPeripheral) async throws {
         characteristics = [:]
-        try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
-            discoveryWaiter = c
-            p.discoverServices(nil)
+        try await withTimeout(15, "service discovery") {
+            try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
+                self.discoveryWaiter = c
+                p.discoverServices(nil)
+            }
         }
         for service in p.services ?? [] {
             note("Service \(SAB.name(of: service.uuid))")
@@ -398,11 +485,7 @@ final class SABClient: NSObject, ObservableObject {
 
         var key = KeyStore.load(for: p.identifier)
         if alreadyKeyed && key == nil {
-            throw GATTError(description: """
-                The scooter is already paired with another phone/app (RoadSync). \
-                Delete the phone pairing in the PCX dashboard's Bluetooth/RoadSync menu, \
-                turn the ignition off and on, then connect again.
-                """)
+            throw KeyProblem(detail: "the scooter already holds a key from another phone/app (RoadSync), and this app has none")
         }
         if !alreadyKeyed {
             note("Key exchange: generating RSA-1024 key…")
@@ -425,7 +508,7 @@ final class SABClient: NSObject, ObservableObject {
             note("🔓 Key validated (increment \(increment))")
         } catch {
             note("Validation answer: \(answer.hex)", error: true)
-            throw error
+            throw KeyProblem(detail: "the dash did not accept the saved key (\(error))")
         }
     }
 
@@ -596,7 +679,9 @@ final class SABClient: NSObject, ObservableObject {
     }
 
     private func note(_ text: String, error: Bool = false) {
-        log.append(LogLine(text: text, isError: error))
+        let line = LogLine(text: text, isError: error)
+        logFile.append(text, at: line.time, isError: error)
+        log.append(line)
         if log.count > 2000 { log.removeFirst(log.count - 2000) }
     }
 }
@@ -620,9 +705,21 @@ extension SABClient: CBCentralManagerDelegate {
         peripheral = restored
         restored.delegate = self
         connectedName = restored.name
-        note("Relaunched by iOS for the scooter (\(restored.state == .connected ? "connected" : "pending"))")
-        if restored.state == .connected {
-            flow = Task { @MainActor in await self.runFlow(restored) }
+        let states = ["disconnected", "connecting", "connected", "disconnecting"]
+        note("Relaunched by iOS for the scooter (state: \(states.indices.contains(restored.state.rawValue) ? states[restored.state.rawValue] : "?"))")
+        switch restored.state {
+        case .connected:
+            MainActor.assumeIsolated { startFlow(restored, why: "Restored a live link: running setup") }
+        case .disconnected, .disconnecting:
+            // No pending connect survived: put one back (now if Bluetooth is up, else when it comes up).
+            if central.state == .poweredOn {
+                central.connect(restored)
+                note("Pending connect restored")
+            } else {
+                note("Will connect once Bluetooth is on")   // centralManagerDidUpdateState → autoConnect
+            }
+        default:
+            break
         }
     }
 
@@ -647,9 +744,9 @@ extension SABClient: CBCentralManagerDelegate {
     }
 
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
-        note("Connected (MTU for writes: \(peripheral.maximumWriteValueLength(for: .withResponse)) bytes)")
-        flow?.cancel()
-        flow = Task { @MainActor in await self.runFlow(peripheral) }
+        MainActor.assumeIsolated {
+            startFlow(peripheral, why: "Connected (MTU for writes: \(peripheral.maximumWriteValueLength(for: .withResponse)) bytes)")
+        }
     }
 
     func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {
@@ -697,9 +794,12 @@ extension SABClient: CBPeripheralDelegate {
         }
         guard error == nil, let value = c.value else { return }
         if c.uuid == SAB.DataCommunication.functionSource, let byte = value.first {
-            let press = ButtonPress(raw: byte)
+            var press = ButtonPress(raw: byte, bytes: value)
+            if let previous = presses.first { press.sincePrevious = Int(press.time.timeIntervalSince(previous.time) * 1000) }
             presses.insert(press, at: 0)
-            note("🔘 BUTTON \(press.function?.label ?? "unknown") (\(value.hex))")
+            if presses.count > 500 { presses.removeLast(presses.count - 500) }
+            // Raw first, before any de-duplication, so held buttons show every repeat.
+            note("🔘 RAW \(value.hex) +\(press.sincePrevious.map { "\($0) ms" } ?? "first") \(press.function?.label ?? "unknown")")
             switch press.function {
             case .modeSAB:
                 dashMode = .phone

@@ -124,4 +124,19 @@ do {
     check(onRoute.distanceFromRoute < 5 && off.distanceFromRoute > 50 && off.distanceFromRoute < 120,
           "80 m beside the road is off route (\(Int(off.distanceFromRoute)) m), on the road is not")
 }
+
+// Log file: survives a new instance (relaunch), keeps the newest lines when trimmed.
+do {
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent("sl-log-test-\(UUID().uuidString).txt")
+    let log = LogFile(url: url, maxBytes: 2_000, keepBytes: 1_000)
+    log.append("first line")
+    check(LogFile(url: url).contents().contains("first line"), "log file survives a relaunch")
+    for i in 0..<200 { log.append("line \(i)") }
+    let text = log.contents()
+    check(text.utf8.count <= 2_100 && text.contains("line 199") && !text.contains("first line"), "log file trims to the newest lines")
+    check(text.split(separator: "\n").allSatisfy { $0.hasPrefix("20") }, "trimmed log starts on a whole line")
+    check(log.line("x", at: Date(timeIntervalSince1970: 0)).hasSuffix(".000 x\n"), "log lines carry milliseconds")
+    log.clear()
+    check(log.contents().isEmpty, "log file clears")
+}
 exit(failures == 0 ? 0 : 1)

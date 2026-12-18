@@ -63,8 +63,10 @@ extension SABClient {
             return .init(title: "Можно ехать", detail: "Кнопки управляют музыкой", symbol: "checkmark.circle.fill", tone: .good)
         case .ready:
             return .init(title: "Подключено", detail: "На приборке штатный экран. Нажмите Mute, чтобы переключить", symbol: "rectangle.on.rectangle", tone: .warning)
+        case .failed where keyProblem != nil:
+            return .init(title: "Ключ не принят", detail: keyProblem ?? "", symbol: "key.slash", tone: .bad)
         case .failed:
-            return .init(title: "Что-то пошло не так", detail: "Подробности — в Диагностике", symbol: "exclamationmark.triangle.fill", tone: .bad)
+            return .init(title: "Что-то пошло не так", detail: "Меню → «Переподключить». Подробности — в Диагностике", symbol: "exclamationmark.triangle.fill", tone: .bad)
         }
     }
 }

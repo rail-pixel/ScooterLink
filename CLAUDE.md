@@ -91,7 +91,7 @@ Live-экран: `01 ‖ id ‖ headerBg ‖ text(header) ‖ 02 ‖ bodyBg ‖ 
 - Погода: Open-Meteo (`Weather.swift`), без ключа.
 - Громкость: `MPVolumeView` (`VolumeControl.swift`), эксперимент.
 - Кнопки при включённом рисовании: Меню/Назад — следующая страница; «Выбор» — действие страницы; на «Громкости» вверх/вниз (Previous/Next) — громкость. При выключенном рисовании — исходная раскладка ScooterLink.
-- Тесты: `cd App && xcrun swiftc -o /tmp/sl-test Sources/SABCrypto.swift Sources/SABProtocol.swift Sources/DashScreen.swift Sources/DashPages.swift Sources/Maneuver.swift Tests/RouteFixture.swift Tests/main.swift && /tmp/sl-test`.
+- Тесты: `cd App && xcrun swiftc -o /tmp/sl-test Sources/SABCrypto.swift Sources/SABProtocol.swift Sources/DashScreen.swift Sources/DashPages.swift Sources/Maneuver.swift Sources/LogFile.swift Tests/RouteFixture.swift Tests/main.swift && /tmp/sl-test`.
 
 **На байке не проверено ничего из рисования.** Порядок первого теста: кнопки → один кадр «Музыка» → «Навигация» → «Погода» → «Громкость», по одному, смотреть квитанцию в «Журнале».
 
