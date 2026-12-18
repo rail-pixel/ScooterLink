@@ -88,13 +88,13 @@ Live-экран: `01 ‖ id ‖ headerBg ‖ text(header) ‖ 02 ‖ bodyBg ‖ 
 1. **Проверка на ADV160.** Поставить готовый ScooterLink `.ipa`. Если кнопки управляют Spotify — протокол совпадает. Записать значения VehicleInfo (type, display capability, series code) с ADV160 — у PCX125: `01`, `07`, `AE 05`.
 2. **Форк и сборка.** Свой форк, сборка через Xcode или GitHub Actions (macOS runner) → `.ipa` → Sideloadly.
 3. **Тестовый экран.** Включить `drawOnDash` только со штатными цветами (без `customColours`). Вывести простой текст. Проверить квитанцию (status `1`).
-4. **Найти ID иконок стрелок.** Декомпилировать Android APK «Honda RoadSync» (jadx), найти enum иконок и билдер навигационного экрана (`CommandBuilder`, `projections.LiveScreen`).
+4. ~~Найти ID иконок стрелок.~~ **Готово:** см. `docs/ADV160-FINDINGS.md` (таблица `IconId`, цвета, раскладка экранов навигации/погоды/громкости из OpenSAB). OpenSAB — GPL-3.0: код не копировать, только факты.
 5. **Навигация.** MapKit: поиск адреса → `MKDirections` → шаги маршрута → по GPS считать расстояние до манёвра → слать на приборку стрелку + «300 m» + название улицы. Обновлять не чаще ~1 раза в секунду.
 6. **Озвучка** (по желанию): AVSpeechSynthesizer в наушники.
 
 ## Открытые вопросы
 
-- Отличается ли ADV160 от PCX по VehicleInfo / набору кнопок (есть ли Vol±)?
+- Отличается ли ADV160 от PCX по VehicleInfo? Vol± (`05/06`), по данным OpenSAB и форка vladyslavhurzhyi/adv160, нет: джойстик вверх/вниз шлёт Previous/Next — проверить во вкладке «Кнопки».
 - Отдаёт ли ADV160 DrivingInfo (скорость)?
 
 ## Ссылки
