@@ -24,9 +24,11 @@ targets:
         INFOPLIST_KEY_CFBundleDisplayName: ScooterLink
         INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription: ScooterLink подключается к приборке Honda по Bluetooth, чтобы читать кнопки на руле.
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: Геопозиция нужна для навигации на приборке и прогноза погоды.
+        INFOPLIST_KEY_NSLocationAlwaysAndWhenInUseUsageDescription: Геопозиция нужна, чтобы вести по маршруту, пока телефон заблокирован.
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
     info:
       path: Sources/Info.plist
       properties:
-        UIBackgroundModes: [bluetooth-central]
+        UIBackgroundModes: [bluetooth-central, location, audio]
         UILaunchScreen: {}

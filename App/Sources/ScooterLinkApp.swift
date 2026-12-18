@@ -41,6 +41,7 @@ struct ContentView: View {
                 }
                 .toolbarBackground(.hidden, for: .navigationBar)
         }
+        .background(HiddenVolumeView().frame(width: 1, height: 1))
     }
 }
 
@@ -54,6 +55,7 @@ struct DiagnosticsView: View {
                 Text("Устройства").tag(0)
                 Text("Кнопки").tag(1)
                 Text("Журнал").tag(2)
+                Text("Экран").tag(3)
             }
             .pickerStyle(.segmented)
             .padding(.horizontal)
@@ -61,7 +63,8 @@ struct DiagnosticsView: View {
             switch tab {
             case 0: DevicesView(onConnect: { tab = 1 })
             case 1: ButtonsView()
-            default: LogView()
+            case 2: LogView()
+            default: TestScreenView()
             }
         }
         .navigationTitle("Диагностика")
@@ -178,5 +181,40 @@ struct LogView: View {
                 }
             }
         }
+    }
+}
+
+/// Send one frame of each page by hand, one at a time, on the stopped bike.
+struct TestScreenView: View {
+    @EnvironmentObject private var client: SABClient
+    @State private var selected: DashPage = .music
+
+    var body: some View {
+        List {
+            Section {
+                Picker("Страница", selection: $selected) {
+                    ForEach(DashPage.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                DashPreview(screen: previewScreen)
+                    .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
+                Button("Отправить этот экран один раз", systemImage: "paperplane") { client.sendTestScreen(selected) }
+                    .disabled(client.phase != .ready)
+            } footer: {
+                Text("Байк стоит, зажигание включено, на приборке экран телефона. Отправляйте по одному экрану и смотрите «Журнал»: «Dash accepted command 1 ✓» — экран принят. Если приборка перестала показывать экран телефона: удалите сопряжение в меню приборки, «Забыть устройство» в Bluetooth iPhone и подключитесь заново.")
+            }
+            Section("Байты") {
+                Text(previewScreen.encode(requestId: 0).hex)
+                    .font(.system(.caption, design: .monospaced))
+                    .textSelection(.enabled)
+            }
+        }
+    }
+
+    private var previewScreen: LiveScreen {
+        if selected == .navigation, client.nav.display == nil {
+            return DashScreens.navigation(NavDisplay(icon: DashIcon.turnRight, distance: 300, street: "Jalan Test"))
+        }
+        return client.screen(for: selected)
     }
 }

@@ -46,4 +46,40 @@ check(bare == [1, 1, 14, 2, 72, 105, 0, 2, 14, 0, 0, 15, 0, 0, 0], "live screen 
 check(LiveScreen.clean("Ελλάδα café 🚀 " + String(repeating: "x", count: 40)).count == 30, "text cleaned and capped at 30")
 let themed = Assignments.all(includeColors: true, theme: Theme(red: 1, green: 0, blue: 0).palette)
 check(themed.count == 27 && themed[22] == [2, 23, 0, 14, 255, 0, 0] && themed[21] == [2, 22, 0, 13, 255, 89, 89], "theme replaces orange slots")
+
+// Content icon: icon + white tint, only when nonzero.
+let navFrame = [UInt8](DashScreens.navigation(NavDisplay(icon: DashIcon.turnRight, distance: 312, street: "Jalan Raya Mawang")).encode(requestId: 3))
+let navExpected: [UInt8] = [1, 3, 5, 15] + Array("Jl. Raya Mawang".utf8) + [0, 2, 5, 0, 0, 6, 44, 0, 5] + Array("300 m".utf8) + [0, 0]
+check(navFrame == navExpected, "navigation frame: street in header, arrow 44 + white, distance line")
+let vol = [UInt8](DashScreens.volume(percent: 60).encode(requestId: 9))
+check(vol == [1, 9, 17, 6] + Array("Volume".utf8) + [0, 2, 17, 3, 1, 11, 0, 16, 4, 1, 10, 0, 16, 18, 121, 0, 3] + Array("60%".utf8) + [0, 0], "volume frame: up/down actions, level icon 121")
+let idle = [UInt8](DashScreens.navigation(nil).encode(requestId: 1))
+check(idle.contains(DashIcon.navigation) && idle.count > 10, "navigation standby frame")
+check(DashScreens.weather(WeatherNow(temperature: 27.6, code: 61, isDay: true, place: "Ubud")).line1 == "28C Rain", "weather line is ASCII")
+check(DashScreens.weather(WeatherNow(temperature: 27.6, code: 61, isDay: true, place: "Ubud")).contentIcon == DashIcon.rain, "weather rain icon")
+check(LiveScreen.clean("Через 300 м").allSatisfy { $0 >= 0x20 && $0 < 0x7F } && !LiveScreen.clean("Убуд").isEmpty, "Cyrillic transliterated, not dropped")
+
+// Distances on the dash.
+check(DashText.distance(47) == "50 m" && DashText.distance(312) == "300 m" && DashText.distance(1240) == "1.2 km" && DashText.distance(12600) == "13 km", "distance text")
+
+// Manoeuvres from Apple Maps sentences (Russian, as on this phone; Indonesia = left-hand traffic).
+check(Maneuver.icon(instruction: "Поверните направо на дорогу Jalan Teuku Umar", angle: 85) == DashIcon.turnRight, "ru right")
+check(Maneuver.icon(instruction: "Плавно поверните налево на дорогу Jalan Veteran", angle: -30) == DashIcon.slightLeft, "ru slight left")
+check(Maneuver.icon(instruction: "Держитесь правее, чтобы выехать на дорогу Jalan Raya Mawang", angle: 10) == DashIcon.forkRight, "ru keep right")
+check(Maneuver.icon(instruction: "Поверните направо", angle: 150) == DashIcon.sharpRight, "angle refines sharp")
+check(Maneuver.icon(instruction: "", angle: -95) == DashIcon.turnLeft, "geometry only: left")
+check(Maneuver.icon(instruction: "", angle: 5) == DashIcon.straight, "geometry only: straight")
+check(Maneuver.icon(instruction: "На круговом перекрёстке выберите 2-й съезд", angle: nil) == 71, "roundabout exit 2, clockwise")
+check(Maneuver.icon(instruction: "Take the third exit at the roundabout", angle: nil, leftHandTraffic: false) == 64, "roundabout third exit, counter-clockwise")
+check(Maneuver.icon(instruction: "Развернитесь", angle: 175) == DashIcon.uTurnRight, "u-turn")
+check(Maneuver.icon(instruction: "Turn left onto Main St", angle: nil) == DashIcon.turnLeft, "en left")
+check(Maneuver.icon(instruction: "Belok kanan ke Jalan Sunset", angle: nil) == DashIcon.turnRight, "id right")
+check(Maneuver.icon(instruction: "Пункт назначения справа", angle: nil, isLast: true) == DashIcon.arriveRight, "arrive right")
+check(Maneuver.street(from: "Поверните направо на дорогу Jalan Teuku Umar") == "Jalan Teuku Umar", "street ru")
+check(Maneuver.street(from: "Turn left onto Main St.") == "Main St", "street en")
+check(Maneuver.street(from: "Поверните направо") == "", "no street")
+let north = Maneuver.bearing(.init(lat: 0, lon: 0), .init(lat: 1, lon: 0)), east = Maneuver.bearing(.init(lat: 0, lon: 0), .init(lat: 0, lon: 1))
+check(abs(north) < 0.01 && abs(east - 90) < 0.01 && Maneuver.turnAngle(from: 350, to: 80) == 90, "bearings and turn angle")
+check(abs(Maneuver.distance(.init(lat: -8.67, lon: 115.21), .init(lat: -8.67, lon: 115.22)) - 1100) < 20, "distance ~1.1 km")
+check(DashIcon.roundaboutExit(1, clockwise: false) == 62 && DashIcon.roundaboutExit(8, clockwise: true) == 77, "roundabout id ranges")
 exit(failures == 0 ? 0 : 1)

@@ -1,5 +1,6 @@
 import CoreBluetooth
 import Foundation
+import MapKit
 import UIKit
 
 struct LogLine: Identifiable {
@@ -54,6 +55,18 @@ final class SABClient: NSObject, ObservableObject {
     private var readyAt: Date?
     private var setupTask: UIBackgroundTaskIdentifier = .invalid
     let ride = RideState()
+    let nav: Navigator = MainActor.assumeIsolated { Navigator() }
+    let weather: WeatherService = MainActor.assumeIsolated { WeatherService() }
+    /// Which page our dash screen shows. Menu/Back cycle it while drawing is on.
+    @Published var page: DashPage = .music
+    /// Runtime switch for drawing on the dash (Features.drawOnDash), off by default.
+    @Published var drawEnabled = Features.drawOnDash {
+        didSet {
+            UserDefaults.standard.set(drawEnabled, forKey: Features.drawOnDashKey)
+            note(drawEnabled ? "Drawing on the dash: ON" : "Drawing on the dash: OFF")
+            if drawEnabled { Task { @MainActor in self.pushScreen(force: true) } }
+        }
+    }
 
     private var central: CBCentralManager!
     private var peripheral: CBPeripheral?
@@ -88,6 +101,96 @@ final class SABClient: NSObject, ObservableObject {
         central = CBCentralManager(delegate: self, queue: .main,
                                    options: [CBCentralManagerOptionShowPowerAlertKey: true,
                                              CBCentralManagerOptionRestoreIdentifierKey: "scooterlink.central"])
+        wireSources()
+    }
+
+    /// Navigation, weather and volume changes redraw the dash (from their own callbacks, because
+    /// timers don't run while the phone is locked).
+    private func wireSources() {
+        MainActor.assumeIsolated { wireSourcesOnMain() }
+    }
+
+    @MainActor
+    private func wireSourcesOnMain() {
+        nav.onUpdate = { [weak self] in
+            guard let self else { return }
+            if self.nav.isNavigating, self.page != .navigation, self.lastNavStart != self.nav.route {
+                self.lastNavStart = self.nav.route
+                self.page = .navigation
+            }
+            if self.page == .navigation { self.pushScreen() }
+        }
+        nav.onLocation = { [weak self] location in self?.weather.refreshIfNeeded(at: location) }
+        weather.onUpdate = { [weak self] in if self?.page == .weather { self?.pushScreen() } }
+        VolumeControl.shared.onUpdate = { [weak self] in if self?.page == .volume { self?.pushScreen() } }
+    }
+
+    private var lastNavStart: MKRoute?
+
+    /// The dash screen for a page, from the current state.
+    @MainActor
+    func screen(for page: DashPage) -> LiveScreen {
+        switch page {
+        case .music:
+            ride.refresh()
+            return DashScreens.music(playing: ride.isAudioPlaying)
+        case .navigation: return DashScreens.navigation(nav.display)
+        case .weather: return DashScreens.weather(weather.now)
+        case .volume: return DashScreens.volume(percent: VolumeControl.shared.percent)
+        }
+    }
+
+    /// Diagnostics: send one frame of a page once, to test it on the stopped bike.
+    @MainActor
+    func sendTestScreen(_ page: DashPage) {
+        guard let c = characteristics[SAB.DataCommunication.controlPoint], phase == .ready else {
+            note("Test screen: not connected", error: true); return
+        }
+        guard dashMode == .phone else { note("Test screen: dash is not on the phone screen", error: true); return }
+        var screen = screen(for: page)
+        if page == .navigation, nav.display == nil {
+            screen = DashScreens.navigation(NavDisplay(icon: DashIcon.turnRight, distance: 300, street: "Jalan Test"))
+        }
+        requestId &+= 1
+        let bytes = screen.encode(requestId: requestId)
+        awaitingReceipt = (requestId, Date())
+        receiptsLogged = 0
+        note("⇢ Test \(page.title): \(bytes.hex)")
+        Task { @MainActor in
+            do { try await write(bytes, to: c) } catch { note("Test screen failed: \(error)", error: true) }
+        }
+    }
+
+    /// What a handlebar press does. With drawing off it is exactly ScooterLink's mapping.
+    private func handleFunction(_ function: ButtonFunction) {
+        let log: (String) -> Void = { [weak self] in self?.note("   ↳ \($0)") }
+        if function == .volumeUp || function == .volumeDown {
+            Task { @MainActor in log(VolumeControl.shared.step(up: function == .volumeUp)) }
+            return
+        }
+        guard Features.drawOnDash, dashMode == .phone else { ButtonActions.handle(function, log: log); return }
+        switch (page, function) {
+        case (_, .menu), (_, .back):
+            page = page.next
+            log("page → \(page.title)")
+            if page == .weather {
+                Task { @MainActor in
+                    if let location = self.nav.location { self.weather.refreshIfNeeded(at: location) } else { self.nav.requestOneShotLocation() }
+                }
+            }
+        case (.volume, .previous), (.volume, .next):
+            Task { @MainActor in log(VolumeControl.shared.step(up: function == .previous)) }
+        case (.volume, .select):
+            page = .music
+        case (.navigation, .select):
+            Task { @MainActor in self.nav.repeatInstruction() }
+        case (.weather, .select):
+            Task { @MainActor in
+                if let location = self.nav.location { self.weather.refreshIfNeeded(at: location, force: true) }
+            }
+        default:
+            ButtonActions.handle(function, log: log)
+        }
     }
 
     // MARK: Public actions
@@ -372,11 +475,11 @@ final class SABClient: NSObject, ObservableObject {
     @MainActor
     func pushScreen(force: Bool = false) {
         guard let c = characteristics[SAB.DataCommunication.controlPoint], phase == .ready else { return }
-        ride.refresh()
-        let screen = ride.rideScreen(colors: screenColors)
+        let screen = screen(for: page)
         dashScreen = screen
         guard dashMode == .phone, Features.drawOnDash else { return }
         if let waiting = awaitingReceipt, Date().timeIntervalSince(waiting.since) < 2 { return }
+        if !force, Date().timeIntervalSince(lastSentAt) < 1 { return }      // at most ~1 frame/s
         guard force || screen != lastSentScreen || Date().timeIntervalSince(lastSentAt) > 10 else { return }
         requestId &+= 1
         let id = requestId
@@ -395,6 +498,11 @@ final class SABClient: NSObject, ObservableObject {
         if awaitingReceipt?.id == receipt.requestId { awaitingReceipt = nil }
         if !receipt.isOK {
             note("Dash refused command \(receipt.command) (status \(receipt.status), error at byte \(receipt.errorPosition.map(String.init) ?? "?"))", error: true)
+            if receipt.command == 0x01, Features.drawOnDash {
+                // Don't keep sending a frame the dash rejects.
+                drawEnabled = false
+                note("Drawing switched off after a refused screen. Check the log before turning it on again.", error: true)
+            }
         } else if receiptsLogged < 3 {
             receiptsLogged += 1
             note("Dash accepted command \(receipt.command) ✓")
@@ -606,12 +714,13 @@ extension SABClient: CBPeripheralDelegate {
             }
             if let function = press.function {
                 // Holding a button makes the dash repeat it every ~0.2-0.4 s: act once per press.
-                if let last = lastAction, last.function == function, Date().timeIntervalSince(last.at) < 0.45 {
+                let repeatsAllowed = Features.drawOnDash && page == .volume && (function == .previous || function == .next)
+                if !repeatsAllowed, let last = lastAction, last.function == function, Date().timeIntervalSince(last.at) < 0.45 {
                     lastAction = (function, Date())
                     return
                 }
                 lastAction = (function, Date())
-                ButtonActions.handle(function) { [weak self] in self?.note("   ↳ \($0)") }
+                handleFunction(function)
                 if Features.drawOnDash {
                     Task { @MainActor [weak self] in
                         try? await Task.sleep(nanoseconds: 600_000_000)
