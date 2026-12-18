@@ -32,10 +32,14 @@ final class VolumeControl: ObservableObject {
         guard let slider = view?.subviews.compactMap({ $0 as? UISlider }).first else {
             return "volume: slider not available (open the app once)"
         }
-        let current = AVAudioSession.sharedInstance().outputVolume
+        // The slider tracks the system volume itself; outputVolume can be stale while our audio
+        // session is inactive, which would make every press ask for the same level.
+        let current = slider.value
         let target = max(0, min(1, current + (up ? 0.0625 : -0.0625)))
         slider.setValue(target, animated: false)
         slider.sendActions(for: .valueChanged)
+        percent = Int((target * 100).rounded())
+        onUpdate?()
         return "volume \(Int(current * 100))% → \(Int(target * 100))% requested"
     }
 }

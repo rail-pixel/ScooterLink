@@ -82,4 +82,46 @@ let north = Maneuver.bearing(.init(lat: 0, lon: 0), .init(lat: 1, lon: 0)), east
 check(abs(north) < 0.01 && abs(east - 90) < 0.01 && Maneuver.turnAngle(from: 350, to: 80) == 90, "bearings and turn angle")
 check(abs(Maneuver.distance(.init(lat: -8.67, lon: 115.21), .init(lat: -8.67, lon: 115.22)) - 1100) < 20, "distance ~1.1 km")
 check(DashIcon.roundaboutExit(1, clockwise: false) == 62 && DashIcon.roundaboutExit(8, clockwise: true) == 77, "roundabout id ranges")
+
+// Real Apple phrasing for roundabouts, and road names that contain side words.
+check(Maneuver.icon(instruction: "Съезжайте с кольца по четвертому съезду, направление: Simpang Dewa Ruci", angle: nil) == 73, "real roundabout phrase: exit 4, clockwise")
+check(Maneuver.icon(instruction: "Прибытие в пункт назначения", angle: nil) == DashIcon.arrive, "real arrival phrase")
+check(Maneuver.icon(instruction: "Поверните налево на дорогу Jalan Kanan Raya", angle: nil) == DashIcon.turnLeft, "street name does not flip the side")
+
+// Ride the recorded route every 5 m: the next manoeuvre must advance in order, the distance must
+// shrink within each step, and arrival must fire at the end.
+do {
+    let steps = kutaRoute.map(\.1)
+    var path: [Maneuver.Point] = []
+    for step in steps { for p in step where path.last != p { path.append(p) } }
+    var samples: [Maneuver.Point] = []
+    for i in 0..<(path.count - 1) {
+        let n = max(1, Int(Maneuver.distance(path[i], path[i + 1]) / 5))
+        for k in 0..<n {
+            let f = Double(k) / Double(n)
+            samples.append(.init(lat: path[i].lat + (path[i + 1].lat - path[i].lat) * f, lon: path[i].lon + (path[i + 1].lon - path[i].lon) * f))
+        }
+    }
+    samples.append(path.last!)
+    var target = 1, seen: [Int] = [1], arrived = false, monotonic = true, lastDistance = Double.infinity, maxOff = 0.0
+    for here in samples {
+        let p = Maneuver.progress(steps: steps, target: target, here: here, speed: 8)
+        if p.arrived { arrived = true; break }
+        if p.target != target { target = p.target; seen.append(target); lastDistance = .infinity }
+        if let d = p.distance { if d > lastDistance + 3 { monotonic = false }; lastDistance = d }
+        maxOff = max(maxOff, p.distanceFromRoute)
+    }
+    check(seen == Array(1..<steps.count), "ride: every manoeuvre in order \(seen)")
+    check(monotonic, "ride: distance to the manoeuvre only shrinks within a step")
+    check(arrived, "ride: arrival at the end")
+    check(maxOff < 5, "ride: on route the whole way (max \(Int(maxOff)) m off)")
+    // 80 m beside the middle of the route counts as off route.
+    let mid = samples[samples.count / 2]
+    var midTarget = 1
+    for here in samples.prefix(samples.count / 2) { midTarget = Maneuver.progress(steps: steps, target: midTarget, here: here, speed: 8).target }
+    let onRoute = Maneuver.progress(steps: steps, target: midTarget, here: mid, speed: 8)
+    let off = Maneuver.progress(steps: steps, target: midTarget, here: .init(lat: mid.lat, lon: mid.lon + 80 / 110_000), speed: 8)
+    check(onRoute.distanceFromRoute < 5 && off.distanceFromRoute > 50 && off.distanceFromRoute < 120,
+          "80 m beside the road is off route (\(Int(off.distanceFromRoute)) m), on the road is not")
+}
 exit(failures == 0 ? 0 : 1)

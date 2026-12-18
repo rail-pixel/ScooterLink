@@ -214,41 +214,12 @@ final class Navigator: NSObject, ObservableObject {
     private func progress(at location: CLLocation) {
         guard isNavigating, steps.indices.contains(target) else { return }
         let here = Maneuver.Point(lat: location.coordinate.latitude, lon: location.coordinate.longitude)
+        let p = Maneuver.progress(steps: steps.map(\.points), target: target, here: here, speed: max(0, location.speed))
+        if p.arrived { arrive(); return }
+        target = p.target
+        distanceToManeuver = p.distance
 
-        func closest(_ points: [Maneuver.Point]) -> (index: Int, distance: Double) {
-            guard points.count >= 2 else { return (0, points.first.map { Maneuver.distance(here, $0) } ?? .infinity) }
-            var best = (index: 0, distance: Double.infinity)
-            for i in 0..<(points.count - 1) {
-                let d = Maneuver.distance(here, toSegment: points[i], points[i + 1])
-                if d < best.distance { best = (i, d) }
-            }
-            return best
-        }
-
-        // Reached the manoeuvre point, or already riding on the next step's road: move on.
-        let reach = max(20, min(40, location.speed * 2))
-        while steps.indices.contains(target) {
-            let atPoint = Maneuver.distance(here, steps[target].end) < reach
-            let onNext = target + 1 < steps.count
-                && closest(steps[target + 1].points).distance < 15 && closest(steps[target].points).distance > 30
-            guard atPoint || onNext else { break }
-            if target == steps.count - 1 { arrive(); return }
-            target += 1
-        }
-
-        // Distance along this step's road to its end, from the closest point on it.
-        let leg = steps[target].points
-        let best = closest(leg)
-        if leg.count >= 2 {
-            var remaining = Maneuver.distance(here, leg[best.index + 1])
-            for i in (best.index + 1)..<(leg.count - 1) { remaining += Maneuver.distance(leg[i], leg[i + 1]) }
-            distanceToManeuver = remaining
-        } else {
-            distanceToManeuver = Maneuver.distance(here, steps[target].end)
-        }
-
-        let nextBest = target + 1 < steps.count ? closest(steps[target + 1].points).distance : .infinity
-        if min(best.distance, nextBest) > 50 && location.horizontalAccuracy < 40 {
+        if p.distanceFromRoute > 50 && location.horizontalAccuracy < 40 {
             offRouteCount += 1
             if offRouteCount >= 3, Date().timeIntervalSince(lastReroute) > 10 {
                 lastReroute = Date()

@@ -85,9 +85,12 @@ enum Maneuver {
             return leftHandTraffic ? DashIcon.roundaboutLeft : DashIcon.roundaboutRight
         }
 
+        // Side words are matched without the road name ("Jalan … Kanan" must not turn us right).
+        let street = Maneuver.street(from: instruction).lowercased()
+        let sideText = street.isEmpty ? t : t.replacingOccurrences(of: street, with: " ")
         var side: Side?
-        if has(t, ["направо", "правее", "вправо", "right", "kanan"]) { side = .right }
-        else if has(t, ["налево", "левее", "влево", "left", "kiri"]) { side = .left }
+        if has(sideText, ["направо", "правее", "вправо", "right", "kanan"]) { side = .right }
+        else if has(sideText, ["налево", "левее", "влево", "left", "kiri"]) { side = .left }
         else if let angle, abs(angle) >= 20, !has(t, ["развернитесь", "разворот", "u-turn", "make a u", "putar balik"]) {
             side = angle > 0 ? .right : .left
         }
@@ -137,5 +140,53 @@ enum Maneuver {
             }
         }
         return ""
+    }
+
+    // MARK: Route progress (pure, tested)
+
+    struct Progress: Equatable {
+        var target: Int          // step whose manoeuvre (at the end of its polyline) comes next
+        var distance: Double?    // metres along the road to that manoeuvre
+        var arrived: Bool
+        var distanceFromRoute: Double
+    }
+
+    static func closest(_ here: Point, on points: [Point]) -> (index: Int, distance: Double) {
+        guard points.count >= 2 else { return (0, points.first.map { distance(here, $0) } ?? .infinity) }
+        var best = (index: 0, distance: Double.infinity)
+        for i in 0..<(points.count - 1) {
+            let d = distance(here, toSegment: points[i], points[i + 1])
+            if d < best.distance { best = (i, d) }
+        }
+        return best
+    }
+
+    /// One GPS fix. `steps` are the step polylines; Apple puts step i's manoeuvre at its last point.
+    static func progress(steps: [[Point]], target start: Int, here: Point, speed: Double) -> Progress {
+        var target = start
+        guard steps.indices.contains(target) else { return Progress(target: target, distance: nil, arrived: false, distanceFromRoute: .infinity) }
+        let reach = max(20, min(40, speed * 2))
+        while steps.indices.contains(target) {
+            let end = steps[target].last ?? here
+            let atPoint = distance(here, end) < reach
+            let onNext = target + 1 < steps.count
+                && closest(here, on: steps[target + 1]).distance < 15 && closest(here, on: steps[target]).distance > 30
+            guard atPoint || onNext else { break }
+            if target == steps.count - 1 { return Progress(target: target, distance: 0, arrived: true, distanceFromRoute: 0) }
+            target += 1
+        }
+        let leg = steps[target]
+        let best = closest(here, on: leg)
+        var remaining: Double
+        if leg.count >= 2 {
+            remaining = distance(here, leg[best.index + 1])
+            for i in (best.index + 1)..<(leg.count - 1) { remaining += distance(leg[i], leg[i + 1]) }
+        } else {
+            remaining = distance(here, leg.first ?? here)
+        }
+        // On route = near this step's road, the next one, or the one we just left (we switch ~20 m early).
+        let nextBest = target + 1 < steps.count ? closest(here, on: steps[target + 1]).distance : .infinity
+        let previousBest = target >= 1 ? closest(here, on: steps[target - 1]).distance : .infinity
+        return Progress(target: target, distance: remaining, arrived: false, distanceFromRoute: min(best.distance, nextBest, previousBest))
     }
 }
