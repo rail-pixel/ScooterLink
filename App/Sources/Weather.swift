@@ -64,8 +64,8 @@ final class WeatherService: ObservableObject {
     private static func fetch(_ c: CLLocationCoordinate2D) async throws -> ((temperature: Double, code: Int, isDay: Bool), [Hour]) {
         var url = URLComponents(string: "https://api.open-meteo.com/v1/forecast")!
         url.queryItems = [
-            .init(name: "latitude", value: String(format: "%.3f", c.latitude)),
-            .init(name: "longitude", value: String(format: "%.3f", c.longitude)),
+            .init(name: "latitude", value: String(format: "%.2f", c.latitude)),
+            .init(name: "longitude", value: String(format: "%.2f", c.longitude)),
             .init(name: "current", value: "temperature_2m,weather_code,is_day"),
             .init(name: "hourly", value: "temperature_2m,weather_code"),
             .init(name: "forecast_hours", value: "7"),
