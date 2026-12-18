@@ -95,6 +95,10 @@ final class SABClient: NSObject, ObservableObject {
     private var userDisconnected = false
     /// Set while a handshake is running, so autoConnect doesn't start a second one.
     private var flowRunning = false
+    /// Increases with every flow; only the newest may clear flowRunning or end the background time.
+    private var flowGeneration = 0
+    /// Set right before we drop the link ourselves, so didDisconnect knows it wasn't the ignition.
+    private var restartingConnection = false
     /// Full reconnects after repeated setup failures; reset once setup succeeds.
     private var restarts = 0
     /// Shown on the home screen when the dash refused our key.
@@ -105,6 +109,12 @@ final class SABClient: NSObject, ObservableObject {
 
     struct GATTError: Error, CustomStringConvertible {
         let description: String
+    }
+
+    /// One refused validation; can be a dash that isn't ready yet, so it is retried once.
+    struct ValidationRejected: Error, CustomStringConvertible {
+        let detail: String
+        var description: String { "validation rejected: \(detail)" }
     }
 
     /// The dash refused our key (or holds someone else's): retrying won't help, the rider must re-pair.
@@ -366,10 +376,16 @@ final class SABClient: NSObject, ObservableObject {
 
     @MainActor
     private func runFlow(_ p: CBPeripheral) async {
+        flowGeneration += 1
+        let generation = flowGeneration
         flowRunning = true
         beginSetupTime()
-        defer { flowRunning = false; endSetupTime() }
+        defer {
+            // A replaced flow finishes after its successor started: leave the successor's state alone.
+            if generation == flowGeneration { flowRunning = false; endSetupTime() }
+        }
         keyProblem = nil
+        var rejections = 0
         for attempt in 1...Self.attemptsPerConnection {
             do {
                 phase = .connecting
@@ -401,8 +417,15 @@ final class SABClient: NSObject, ObservableObject {
                 note("Stopped: \(problem.detail)", error: true)
                 note(KeyProblem.userMessage, error: true)
                 return
+            } catch let rejected as ValidationRejected where rejections >= 1 {
+                phase = .failed
+                keyProblem = KeyProblem.userMessage
+                note("Stopped: the dash refused the saved key twice (\(rejected.detail))", error: true)
+                note(KeyProblem.userMessage, error: true)
+                return
             } catch {
                 if Task.isCancelled { note("Flow cancelled"); return }   // disconnected or replaced
+                if error is ValidationRejected { rejections += 1 }
                 note("Setup attempt \(attempt) failed: \(error)", error: true)
                 failAllWaiters(GATTError(description: "setup restarted"))
                 guard p.state == .connected else {
@@ -417,6 +440,7 @@ final class SABClient: NSObject, ObservableObject {
             restarts += 1
             note("Setup failed \(Self.attemptsPerConnection) times: reconnecting from scratch (\(restarts)/\(Self.maxRestarts))", error: true)
             phase = .connecting
+            restartingConnection = true
             central.cancelPeripheralConnection(p)   // didDisconnect puts back a pending connect
         } else {
             phase = .failed
@@ -483,7 +507,12 @@ final class SABClient: NSObject, ObservableObject {
         let alreadyKeyed = statusValue == Data([1])
         note("Security status: \(statusValue.hex)\(alreadyKeyed ? " (scooter already holds a key)" : " (no key yet)")")
 
-        var key = KeyStore.load(for: p.identifier)
+        let stored = KeyStore.lookup(for: p.identifier)
+        var key = stored.key
+        if key == nil && stored.status != errSecItemNotFound {
+            // e.g. -25308: phone locked before its first unlock. Not a pairing problem: retry later.
+            throw GATTError(description: "saved key unavailable (Keychain status \(stored.status)\(stored.status == errSecInteractionNotAllowed ? ", phone locked" : ""))")
+        }
         if alreadyKeyed && key == nil {
             throw KeyProblem(detail: "the scooter already holds a key from another phone/app (RoadSync), and this app has none")
         }
@@ -508,7 +537,7 @@ final class SABClient: NSObject, ObservableObject {
             note("🔓 Key validated (increment \(increment))")
         } catch {
             note("Validation answer: \(answer.hex)", error: true)
-            throw KeyProblem(detail: "the dash did not accept the saved key (\(error))")
+            throw ValidationRejected(detail: "\(error)")
         }
     }
 
@@ -752,6 +781,10 @@ extension SABClient: CBCentralManagerDelegate {
     func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {
         phase = .failed
         note("Connection failed: \(error?.localizedDescription ?? "unknown")", error: true)
+        if !userDisconnected {
+            central.connect(peripheral)
+            note("Will try again when the scooter is around")
+        }
     }
 
     func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
@@ -762,6 +795,9 @@ extension SABClient: CBCentralManagerDelegate {
         dashMode = .unknown
         readyAt = nil
         note("Disconnected\(error.map { ": \($0.localizedDescription)" } ?? "")", error: error != nil)
+        // Ignition off (not our own restart): the next ride gets a fresh set of restarts.
+        if !restartingConnection { restarts = 0 }
+        restartingConnection = false
         // Ignition off: keep a pending connect so we come back on our own next ride.
         if !userDisconnected {
             central.connect(peripheral)
@@ -880,11 +916,15 @@ enum KeyStore {
          kSecAttrAccount as String: id.uuidString]
     }
 
-    static func load(for id: UUID) -> Data? {
+    static func load(for id: UUID) -> Data? { lookup(for: id).key }
+
+    /// The key plus the Keychain status, so "no key" and "Keychain unavailable" can be told apart.
+    static func lookup(for id: UUID) -> (key: Data?, status: OSStatus) {
         var q = query(id)
         q[kSecReturnData as String] = true
         var result: AnyObject?
-        return SecItemCopyMatching(q as CFDictionary, &result) == errSecSuccess ? result as? Data : nil
+        let status = SecItemCopyMatching(q as CFDictionary, &result)
+        return (status == errSecSuccess ? result as? Data : nil, status)
     }
 
     static func save(_ key: Data, for id: UUID) {
