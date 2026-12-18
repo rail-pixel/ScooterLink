@@ -297,6 +297,7 @@ final class SABClient: NSObject, ObservableObject {
         isCalibrating = true
         holdTracker = HoldTracker()
         note("Joystick calibration started")
+        ensurePhoneScreen()   // outside the phone screen the dash only sends Mute and Mode
     }
 
     func skipCalibrationStep() {

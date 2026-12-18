@@ -4,7 +4,7 @@ import SwiftUI
 enum ControlsHelp {
     static func rows(for mode: RideMode) -> [(Stick, String)] {
         switch mode {
-        case .menu: return [(.up, "Пункт выше"), (.down, "Пункт ниже"), (.right, "Открыть"), (.left, "—")]
+        case .menu: return [(.up, "Пункт выше"), (.down, "Пункт ниже"), (.right, "Открыть"), (.left, "Назад")]
         case .music: return [(.up, "Предыдущий трек"), (.down, "Следующий трек"), (.right, "Пауза / пуск"), (.left, "Меню")]
         case .volume: return [(.up, "Громче"), (.down, "Тише, удержание — без звука"), (.right, "Без звука / вернуть"), (.left, "Меню")]
         case .navigation: return [(.right, "Повторить подсказку"), (.left, "Меню")]
@@ -96,6 +96,10 @@ struct CalibrationView: View {
             VStack(spacing: 24) {
                 if client.phase != .ready {
                     Label("Скутер не подключён. Включите зажигание и дождитесь «Можно ехать».", systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.yellow)
+                        .padding(.horizontal)
+                } else if client.dashMode != .phone {
+                    Label("Переключите приборку на экран телефона (кнопка Mute): на штатном экране джойстик не передаётся.", systemImage: "exclamationmark.triangle.fill")
                         .foregroundStyle(.yellow)
                         .padding(.horizontal)
                 }

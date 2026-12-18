@@ -73,7 +73,8 @@ struct HoldTracker {
         case hold
     }
 
-    var repeatGap: TimeInterval = 0.6
+    /// Just above the dash's 0.2-0.4 s auto-repeat (the old de-dupe used 0.45 s). Tune from the raw ms log.
+    var repeatGap: TimeInterval = 0.45
     var holdAfter: TimeInterval = 0.8
     private var raw: UInt8?
     private var start = Date.distantPast
@@ -125,12 +126,15 @@ struct RideControls: Equatable {
 
     private(set) var mode: RideMode = .music
     private(set) var menuIndex = 0
+    /// The mode the menu was opened from: left in the menu goes back to it.
+    private(set) var returnMode: RideMode = .music
     var muted = false
 
     var highlighted: RideMode { Self.menuItems[menuIndex] }
 
     /// Jump to a mode from the phone (or when navigation starts).
     mutating func show(_ newMode: RideMode) {
+        if newMode == .menu, mode != .menu { returnMode = mode }
         if let i = Self.menuItems.firstIndex(of: newMode) { menuIndex = i }
         mode = newMode
     }
@@ -153,7 +157,8 @@ struct RideControls: Equatable {
                 mode = highlighted
                 return [.entered(mode)]
             case .left:
-                return []
+                mode = returnMode
+                return [.entered(mode)]
             }
 
         case .music:
@@ -199,6 +204,7 @@ struct RideControls: Equatable {
 
     private mutating func goToMenu() -> [Action] {
         if let i = Self.menuItems.firstIndex(of: mode) { menuIndex = i }
+        if mode != .menu { returnMode = mode }
         mode = .menu
         return [.entered(.menu)]
     }
