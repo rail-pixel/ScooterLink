@@ -122,7 +122,8 @@ struct RideControls: Equatable {
         case highlighted(RideMode)    // menu selection moved
     }
 
-    static let menuItems: [RideMode] = [.music, .volume, .navigation, .weather]
+    /// Volume last, as on the ADV160 photo (Volume shows only ▲).
+    static let menuItems: [RideMode] = [.music, .navigation, .weather, .volume]
 
     private(set) var mode: RideMode = .music
     private(set) var menuIndex = 0
@@ -147,11 +148,14 @@ struct RideControls: Equatable {
         switch mode {
         case .menu:
             switch stick {
+            // Like RoadSync: a list with ends, no wrap-around (the arrows show what's left).
             case .up:
-                menuIndex = (menuIndex + Self.menuItems.count - 1) % Self.menuItems.count
+                guard menuIndex > 0 else { return [] }
+                menuIndex -= 1
                 return [.highlighted(highlighted)]
             case .down:
-                menuIndex = (menuIndex + 1) % Self.menuItems.count
+                guard menuIndex < Self.menuItems.count - 1 else { return [] }
+                menuIndex += 1
                 return [.highlighted(highlighted)]
             case .right, .center:
                 mode = highlighted

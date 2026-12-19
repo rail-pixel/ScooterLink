@@ -166,13 +166,14 @@ do {
     check(c.handle(.down, .repeated(held: false)).isEmpty, "music: held down skips only one track")
     check(c.handle(.left, .press) == [.entered(.menu)] && c.mode == .menu, "music: left = menu")
     check(c.highlighted == .music, "menu opens on the mode we came from")
-    check(c.handle(.down, .press) == [.highlighted(.volume)] && c.handle(.left, .press) == [.entered(.music)] && c.mode == .music,
+    check(c.handle(.down, .press) == [.highlighted(.navigation)] && c.handle(.left, .press) == [.entered(.music)] && c.mode == .music,
           "menu: left goes back to where we were")
     _ = c.handle(.left, .press)
-    check(c.handle(.down, .press) == [.highlighted(.volume)], "menu: down moves to Volume")
+    check(c.handle(.down, .press) == [.highlighted(.navigation)], "menu: down moves to Navigation")
     check(c.handle(.up, .press) == [.highlighted(.music)], "menu: up moves back")
-    check(c.handle(.up, .press) == [.highlighted(.weather)], "menu: up wraps to the last item")
-    check(c.handle(.down, .press) == [.highlighted(.music)] && c.handle(.down, .press) == [.highlighted(.volume)], "menu: down wraps")
+    check(c.handle(.up, .press).isEmpty && c.highlighted == .music, "menu: no wrap above the first item")
+    _ = c.handle(.down, .press); _ = c.handle(.down, .press); _ = c.handle(.down, .press)
+    check(c.highlighted == .volume && c.handle(.down, .press).isEmpty, "menu: no wrap below the last item (Volume)")
     check(c.handle(.right, .press) == [.entered(.volume)] && c.mode == .volume, "menu: right enters Volume")
 
     check(c.handle(.up, .press) == [.volumeUp], "volume: up = louder")
@@ -186,7 +187,7 @@ do {
     check(c.handle(.down, .press) == [.unmute] && !c.muted, "volume: after mute, short down brings sound back")
     check(c.handle(.left, .press) == [.entered(.menu)] && c.highlighted == .volume, "volume: left = menu on Volume")
 
-    _ = c.handle(.down, .press)
+    _ = c.handle(.up, .press); _ = c.handle(.up, .press)
     check(c.handle(.center, .press) == [.entered(.navigation)], "menu: centre enters too")
     check(c.handle(.right, .press) == [.repeatInstruction], "navigation: right repeats the prompt")
     check(c.handle(.up, .press).isEmpty, "navigation: up does nothing")
@@ -207,16 +208,22 @@ do {
 }
 
 do {
-    let menu = DashScreens.menu(items: [.music, .volume, .navigation, .weather], index: 1)
-    check(menu.header == "Menu 2/4" && menu.line1 == "Volume" && menu.contentIcon == DashIcon.volume, "menu frame shows the selected category")
-    check(menu.line2 == "^ Music   v Navigation", "menu frame names the neighbours: \(menu.line2 ?? "")")
-    let wrapped = DashScreens.menu(items: [.music, .volume, .navigation, .weather], index: 0)
-    check(wrapped.line2 == "^ Weather   v Volume" && (wrapped.line2?.count ?? 99) <= 30, "menu neighbours wrap and fit 30 chars")
+    let items: [DashPage] = [.music, .navigation, .weather, .volume]
+    let last = DashScreens.menu(items: items, index: 3)
+    check(last.header == "Volume" && last.contentIcon == DashIcon.volumeStatic && last.line1 == nil,
+          "menu frame: category name + big icon, like the dash photo")
+    check(last.menuArrows == MenuArrows(up: true, down: false, left: false, right: true), "last category: only ▲ and ▶")
+    check(DashScreens.menu(items: items, index: 0).menuArrows == MenuArrows(up: false, down: true, left: false, right: true), "first category: ▼ and ▶")
+    // 01 id hdrBg [len "Volume" white] 01 bodyBg | up(03 tint) | down 00 | left 00 | right(02 tint) | content(117 tint) | 00 00
+    let menuBytes = [UInt8](last.encode(requestId: 7))
+    let expected: [UInt8] = [0x01, 7, last.colors.dark, 6] + Array("Volume".utf8) + [DashColor.white, 0x01, last.colors.main,
+                             DashIcon.arrowUp, DashColor.white, 0, 0, DashIcon.arrowRight, DashColor.white,
+                             117, DashColor.white, 0, 0]
+    check(menuBytes == expected, "MENU body bytes: \(Data(menuBytes).hex)")
+    check(menuBytes.first == 0x01, "menu frame is a screen command (01), never 0B")
+    check([last.colors.main, last.colors.dark, last.colors.light].allSatisfy { $0 <= 18 }, "menu frame: colour slots 0-18 only")
     let wav = ToneWAV.make([(1000, 0.01)])
     check(wav.prefix(4) == Data("RIFF".utf8) && wav.count == 44 + 441 * 2, "click tone is a valid 10 ms WAV")
-    check(menu.colors == .theme && menu.left == nil && menu.right == nil, "menu frame: stock colours, no action frames")
-    let bytes = [UInt8](menu.encode(requestId: 1))
-    check(bytes.first == 0x01, "menu frame is a screen command (01)")
     let muted = DashScreens.volume(percent: 50, muted: true)
     check(muted.line1 == "Muted" && muted.contentIcon == DashIcon.volumeLevel(0), "muted volume frame")
     for page in DashPage.allCases { check(DashPage(page.mode) == page, "page <-> mode round trip: \(page.title)") }

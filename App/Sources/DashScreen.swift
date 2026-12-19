@@ -48,6 +48,7 @@ enum DashIcon {
         UInt8((clockwise ? 69 : 61) + max(1, min(8, exit)))
     }
     static let musicPlayer: UInt8 = 111
+    static let volumeStatic: UInt8 = 117
     /// Volume 0...5 bars.
     static func volumeLevel(_ level: Int) -> UInt8 { UInt8(118 + max(0, min(5, level))) }
 }
@@ -102,6 +103,11 @@ struct ScreenColors: Equatable {
     static let neutral = ScreenColors(main: DashColor.grey, dark: DashColor.greyDark, light: DashColor.greyLight)
 }
 
+/// Which small arrows the category menu shows (more items above/below, enter, back).
+struct MenuArrows: Equatable {
+    var up = false, down = false, left = false, right = false
+}
+
 /// A side button drawn on the live screen: a frame (arrow) with an icon inside.
 struct DashAction: Equatable {
     var frame: UInt8
@@ -118,6 +124,9 @@ struct LiveScreen: Equatable {
     var right: DashAction?
     var contentIcon: UInt8?
     var colors: ScreenColors
+    /// Set for RoadSync's category menu (the MENU body, type 01) instead of the LIVE body:
+    /// one big category icon with small arrows around it, as on the ADV160 dash photo.
+    var menuArrows: MenuArrows?
 
     static let maxText = 30
 
@@ -155,9 +164,28 @@ struct LiveScreen: Equatable {
         return [action.frame, DashColor.black, action.icon, DashColor.white, colors.light]
     }
 
+    /// Icon slot of the MENU body: icon, then its tint only when there is an icon (same rule
+    /// as the LIVE content icon; not confirmed for MENU).
+    private static func slot(_ icon: UInt8) -> [UInt8] {
+        icon == DashIcon.none ? [DashIcon.none] : [icon, DashColor.white]
+    }
+
     func encode(requestId: UInt8) -> Data {
-        var bytes: [UInt8] = [0x01, requestId, colors.main]           // MYSTERY_BOX, request, header background
+        // MYSTERY_BOX, request, header background (the menu has a dark header over a lighter body, per the photo)
+        var bytes: [UInt8] = [0x01, requestId, menuArrows == nil ? colors.main : colors.dark]
         bytes += Self.text(header, color: DashColor.white)
+        if let arrows = menuArrows {
+            // MENU body: background, then icon slots up, down, left, right, content, then two lines.
+            bytes += [0x01, colors.main]
+            bytes += Self.slot(arrows.up ? DashIcon.arrowUp : DashIcon.none)
+            bytes += Self.slot(arrows.down ? DashIcon.arrowDown : DashIcon.none)
+            bytes += Self.slot(arrows.left ? DashIcon.arrowLeft : DashIcon.none)
+            bytes += Self.slot(arrows.right ? DashIcon.arrowRight : DashIcon.none)
+            bytes += Self.slot(contentIcon ?? DashIcon.none)
+            bytes += Self.text(line1, color: DashColor.white)
+            bytes += Self.text(line2, color: DashColor.white)
+            return Data(bytes)
+        }
         bytes += [0x02, colors.main]                                   // LIVE_SCREEN body, body background
         bytes += action(left)
         bytes += action(right)

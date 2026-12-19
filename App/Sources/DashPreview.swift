@@ -6,6 +6,38 @@ struct DashPreview: View {
     let screen: LiveScreen
 
     var body: some View {
+        if let arrows = screen.menuArrows { menuBody(arrows) } else { liveBody }
+    }
+
+    /// RoadSync's category menu: name, big icon, small arrows.
+    private func menuBody(_ arrows: MenuArrows) -> some View {
+        VStack(spacing: 0) {
+            Text(Self.ascii(screen.header))
+                .font(.system(.headline, design: .rounded))
+                .foregroundStyle(.white)
+                .frame(maxWidth: .infinity, minHeight: 34)
+                .background(Self.color(screen.colors.dark))
+            VStack(spacing: 6) {
+                Image(systemName: "arrowtriangle.up.fill").font(.caption2).opacity(arrows.up ? 1 : 0)
+                HStack {
+                    Image(systemName: "arrowtriangle.left.fill").font(.caption2).opacity(arrows.left ? 1 : 0)
+                    Spacer()
+                    Image(systemName: Self.symbol(screen.contentIcon ?? 0)).font(.system(size: 56, weight: .semibold))
+                    Spacer()
+                    Image(systemName: "arrowtriangle.right.fill").font(.caption2).opacity(arrows.right ? 1 : 0)
+                }
+                Image(systemName: "arrowtriangle.down.fill").font(.caption2).opacity(arrows.down ? 1 : 0)
+            }
+            .foregroundStyle(.white)
+            .padding(14)
+            .frame(maxWidth: .infinity, minHeight: 130)
+            .background(Self.color(screen.colors.main))
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.white.opacity(0.15)))
+    }
+
+    private var liveBody: some View {
         VStack(spacing: 0) {
             Text(Self.ascii(screen.header))
                 .font(.system(.headline, design: .rounded))

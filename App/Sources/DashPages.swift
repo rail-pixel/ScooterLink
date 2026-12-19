@@ -54,7 +54,7 @@ enum DashPage: Int, CaseIterable, Identifiable {
         case .music: return DashIcon.musicPlayer
         case .navigation: return DashIcon.navigation
         case .weather: return DashIcon.partlyCloudy
-        case .volume: return DashIcon.volume
+        case .volume: return DashIcon.volumeStatic
         }
     }
 
@@ -146,20 +146,15 @@ enum DashScreens {
                           contentIcon: now.icon, colors: .neutral)
     }
 
-    /// Menu of categories: the selected one big in the middle, its neighbours named on line 2
-    /// (up = previous, down = next). Action frames take a different icon set, so they stay empty.
+    /// RoadSync's category menu (MENU body, like the ADV160 photo): category name in the header,
+    /// its big icon, ▲/▼ when there are more categories above/below, ▶ to open.
     static func menu(items: [DashPage], index: Int) -> LiveScreen {
-        let count = max(1, items.count)
-        let i = ((index % count) + count) % count
+        let i = items.isEmpty ? 0 : min(max(0, index), items.count - 1)
         let selected = items.isEmpty ? DashPage.music : items[i]
-        let above = items.isEmpty ? "" : items[(i + count - 1) % count].dashTitle
-        let below = items.isEmpty ? "" : items[(i + 1) % count].dashTitle
-        return LiveScreen(header: "Menu \(i + 1)/\(count)",
-                          line1: selected.dashTitle,
-                          line2: "^ \(above)   v \(below)",
-                          left: nil, right: nil,
-                          contentIcon: selected.dashIcon,
-                          colors: .theme)
+        var screen = LiveScreen(header: selected.dashTitle, line1: nil, line2: nil,
+                                left: nil, right: nil, contentIcon: selected.dashIcon, colors: .neutral)
+        screen.menuArrows = MenuArrows(up: i > 0, down: i < items.count - 1, left: false, right: true)
+        return screen
     }
 
     /// Up/down change the volume on this page; holding down mutes.
