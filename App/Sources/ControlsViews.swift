@@ -75,6 +75,10 @@ struct ControlsCardContent: View {
             }
             Toggle("Озвучивать меню, когда приборка его не показывает", isOn: $client.announceModes)
                 .font(.subheadline)
+            Toggle("Щелчок на каждое действие", isOn: Binding(
+                get: { AudioFeedback.shared.clicksEnabled },
+                set: { AudioFeedback.shared.clicksEnabled = $0 }))
+                .font(.subheadline)
         }
         .sheet(isPresented: $showCalibration, onDismiss: {
             if client.isCalibrating { client.cancelCalibration() }

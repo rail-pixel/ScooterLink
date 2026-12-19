@@ -91,8 +91,11 @@ Live-экран: `01 ‖ id ‖ headerBg ‖ text(header) ‖ 02 ‖ bodyBg ‖ 
 - Погода: Open-Meteo (`Weather.swift`), без ключа.
 - Громкость: `MPVolumeView` (`VolumeControl.swift`), эксперимент.
 - Руль как в RoadSync (`RideControls.swift`, чистая машина состояний + тесты): MENU (вверх/вниз — пункты, вправо/центр — открыть), MUSIC (вверх — пред., вниз — след., вправо — пауза, влево — меню), VOLUME (вверх/вниз, удержание вниз ≥0.8 с — mute, короткое после mute — вернуть звук), NAVIGATION/WEATHER (вправо — повтор подсказки/обновить). Удержание = автоповтор байта (`HoldTracker`). Байт→направление — `StickMap`, задаётся мастером «Настроить джойстик» на байке; до этого угадано (01 вверх, 02 вниз, 03 влево, 04 вправо). Когда приборка не показывает экран — пункты меню озвучиваются.
+- Звук (`AudioFeedback.swift`): щелчки на каждое действие (mixWithOthers, музыку не приглушают), голос приглушает музыку; сессия отпускается с повтором (сразу после речи `setActive(false)` часто даёт «busy» — из-за этого музыка оставалась тихой). Отменённые фразы (`didCancel`) тоже отпускают сессию.
+- Меню на приборке — live-экран: «Menu 2/4», иконка и название выбранной категории, строка 2 — соседи «^ Music   v Navigation». В рамки действий иконки категорий не ставим: у них другой набор ID (1–15). Тип тела MENU (`01`) описан только у Massacre80 (5 слотов иконок, без списка) — не используем.
+- Кнопка Mute (07) на экране телефона = вкл/выкл звук (на CB350 долгое «вниз» само шлёт 07, долгое «влево» — 08 Menu).
 - Подключение: пауза 1 с, 3 повтора рукопожатия, переподключение с нуля, восстановление pending connect, журнал в файле `Documents/ScooterLink-log.txt`.
-- Тесты: `cd App && xcrun swiftc -o /tmp/sl-test Sources/SABCrypto.swift Sources/SABProtocol.swift Sources/DashScreen.swift Sources/DashPages.swift Sources/RideControls.swift Sources/Maneuver.swift Sources/LogFile.swift Tests/RouteFixture.swift Tests/main.swift && /tmp/sl-test`.
+- Тесты: `cd App && xcrun swiftc -o /tmp/sl-test Sources/SABCrypto.swift Sources/SABProtocol.swift Sources/DashScreen.swift Sources/DashPages.swift Sources/RideControls.swift Sources/Maneuver.swift Sources/LogFile.swift Sources/ToneWAV.swift Tests/RouteFixture.swift Tests/main.swift && /tmp/sl-test`.
 
 **На байке не проверено ничего из рисования.** Порядок первого теста: кнопки → один кадр «Музыка» → «Навигация» → «Погода» → «Громкость», по одному, смотреть квитанцию в «Журнале».
 

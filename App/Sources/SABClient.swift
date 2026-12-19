@@ -150,6 +150,7 @@ final class SABClient: NSObject, ObservableObject {
                                    options: [CBCentralManagerOptionShowPowerAlertKey: true,
                                              CBCentralManagerOptionRestoreIdentifierKey: "scooterlink.central"])
         wireSources()
+        MainActor.assumeIsolated { AudioFeedback.shared.log = { [weak self] in self?.note($0, error: true) } }
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
         note("=== ScooterLink \(version) started ===")
     }
@@ -197,8 +198,7 @@ final class SABClient: NSObject, ObservableObject {
     func screen(for page: DashPage) -> LiveScreen {
         switch page {
         case .menu:
-            return DashScreens.menu(highlighted: DashPage(controls.highlighted),
-                                    index: controls.menuIndex, count: RideControls.menuItems.count)
+            return DashScreens.menu(items: RideControls.menuItems.map(DashPage.init), index: controls.menuIndex)
         case .music:
             ride.refresh()
             return DashScreens.music(playing: ride.isAudioPlaying)
@@ -246,6 +246,10 @@ final class SABClient: NSObject, ObservableObject {
             if event != .hold { log(VolumeControl.shared.step(up: function == .volumeUp)) }
         case .menu:
             if event == .press { controls.show(.menu); perform([.entered(.menu)]) }
+        case .volumeMute where dashMode == .phone && event == .press:
+            // Several RoadSync dashes send Mute (07) themselves on a long press down.
+            controls.muted = !VolumeControl.shared.muted
+            perform([VolumeControl.shared.muted ? .unmute : .mute])
         case .modeSAB, .modeHU, .volumeMute:
             break   // screen switching is handled on arrival; Mute brings our screen back
         default:
@@ -259,23 +263,26 @@ final class SABClient: NSObject, ObservableObject {
         let volume = VolumeControl.shared
         for action in actions {
             switch action {
-            case .previousTrack: log(MediaControl.send(.previous))
-            case .nextTrack: log(MediaControl.send(.next))
-            case .playPause: log(MediaControl.send(.togglePlayPause))
-            case .volumeUp: log(volume.step(up: true))
-            case .volumeDown: log(volume.step(up: false))
-            case .mute: log(volume.mute())
-            case .unmute: log(volume.unmute())
+            case .previousTrack: AudioFeedback.shared.click(.move); log(MediaControl.send(.previous))
+            case .nextTrack: AudioFeedback.shared.click(.move); log(MediaControl.send(.next))
+            case .playPause: AudioFeedback.shared.click(.confirm); log(MediaControl.send(.togglePlayPause))
+            case .volumeUp: AudioFeedback.shared.click(.move); log(volume.step(up: true))
+            case .volumeDown: AudioFeedback.shared.click(.move); log(volume.step(up: false))
+            case .mute: log(volume.mute()); AudioFeedback.shared.click(.back)
+            case .unmute: log(volume.unmute()); AudioFeedback.shared.click(.confirm)
             case .repeatInstruction: nav.repeatInstruction()
             case .refreshWeather:
+                AudioFeedback.shared.click(.confirm)
                 if let location = nav.location { weather.refreshIfNeeded(at: location, force: true) } else { nav.requestOneShotLocation() }
             case .entered(let mode):
+                AudioFeedback.shared.click(mode == .menu ? .back : .confirm)
                 log("mode → \(mode.title)")
                 if mode == .weather {
                     if let location = nav.location { weather.refreshIfNeeded(at: location) } else { nav.requestOneShotLocation() }
                 }
                 speak(mode == .menu ? "Меню. \(controls.highlighted.title)" : mode.title)
             case .highlighted(let mode):
+                AudioFeedback.shared.click(.move)
                 log("menu: \(mode.title)")
                 speak(mode.title)
             }

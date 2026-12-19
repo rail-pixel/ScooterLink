@@ -207,8 +207,13 @@ do {
 }
 
 do {
-    let menu = DashScreens.menu(highlighted: .volume, index: 1, count: 4)
-    check(menu.header == "Menu" && menu.line1 == "Volume" && menu.line2 == "2/4" && menu.contentIcon == DashIcon.volume, "menu frame shows the highlighted item")
+    let menu = DashScreens.menu(items: [.music, .volume, .navigation, .weather], index: 1)
+    check(menu.header == "Menu 2/4" && menu.line1 == "Volume" && menu.contentIcon == DashIcon.volume, "menu frame shows the selected category")
+    check(menu.line2 == "^ Music   v Navigation", "menu frame names the neighbours: \(menu.line2 ?? "")")
+    let wrapped = DashScreens.menu(items: [.music, .volume, .navigation, .weather], index: 0)
+    check(wrapped.line2 == "^ Weather   v Volume" && (wrapped.line2?.count ?? 99) <= 30, "menu neighbours wrap and fit 30 chars")
+    let wav = ToneWAV.make([(1000, 0.01)])
+    check(wav.prefix(4) == Data("RIFF".utf8) && wav.count == 44 + 441 * 2, "click tone is a valid 10 ms WAV")
     check(menu.colors == .theme && menu.left == nil && menu.right == nil, "menu frame: stock colours, no action frames")
     let bytes = [UInt8](menu.encode(requestId: 1))
     check(bytes.first == 0x01, "menu frame is a screen command (01)")

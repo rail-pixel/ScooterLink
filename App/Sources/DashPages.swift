@@ -146,14 +146,20 @@ enum DashScreens {
                           contentIcon: now.icon, colors: .neutral)
     }
 
-    /// Menu: up/down move the highlight, right enters. Shows the highlighted item and its place.
-    static func menu(highlighted: DashPage, index: Int, count: Int) -> LiveScreen {
-        LiveScreen(header: "Menu",
-                   line1: highlighted.dashTitle,
-                   line2: "\(index + 1)/\(count)",
-                   left: nil, right: nil,   // no "empty icon" frames: unverified on the dash
-                   contentIcon: highlighted.dashIcon,
-                   colors: .theme)
+    /// Menu of categories: the selected one big in the middle, its neighbours named on line 2
+    /// (up = previous, down = next). Action frames take a different icon set, so they stay empty.
+    static func menu(items: [DashPage], index: Int) -> LiveScreen {
+        let count = max(1, items.count)
+        let i = ((index % count) + count) % count
+        let selected = items.isEmpty ? DashPage.music : items[i]
+        let above = items.isEmpty ? "" : items[(i + count - 1) % count].dashTitle
+        let below = items.isEmpty ? "" : items[(i + 1) % count].dashTitle
+        return LiveScreen(header: "Menu \(i + 1)/\(count)",
+                          line1: selected.dashTitle,
+                          line2: "^ \(above)   v \(below)",
+                          left: nil, right: nil,
+                          contentIcon: selected.dashIcon,
+                          colors: .theme)
     }
 
     /// Up/down change the volume on this page; holding down mutes.

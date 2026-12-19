@@ -86,6 +86,8 @@ final class Navigator: NSObject, ObservableObject {
     /// One location fix (for weather) without starting navigation.
     func requestOneShotLocation() {
         requestPermission()
+        // Weather needs ~1 km, not navigation-grade GPS (cheaper on the battery).
+        if !isNavigating { manager.desiredAccuracy = kCLLocationAccuracyKilometer }
         manager.requestLocation()
     }
 
@@ -148,6 +150,7 @@ final class Navigator: NSObject, ObservableObject {
         requestPermission()
         isNavigating = true
         arrived = false
+        manager.desiredAccuracy = kCLLocationAccuracyBestForNavigation
         manager.allowsBackgroundLocationUpdates = true
         manager.showsBackgroundLocationIndicator = true
         manager.startUpdatingLocation()
@@ -272,9 +275,7 @@ final class Navigator: NSObject, ObservableObject {
 
     private func say(_ text: String) {
         guard !text.isEmpty else { return }
-        let session = AVAudioSession.sharedInstance()
-        try? session.setCategory(.playback, mode: .voicePrompt, options: [.duckOthers, .interruptSpokenAudioAndMixWithOthers])
-        try? session.setActive(true)
+        AudioFeedback.shared.speechWillStart()
         let utterance = AVSpeechUtterance(string: text)
         utterance.voice = AVSpeechSynthesisVoice(language: "ru-RU")
         speech.speak(utterance)
@@ -324,9 +325,11 @@ extension Navigator: MKLocalSearchCompleterDelegate {
 
 extension Navigator: AVSpeechSynthesizerDelegate {
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
-        Task { @MainActor in
-            guard !self.speech.isSpeaking else { return }
-            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-        }
+        Task { @MainActor in AudioFeedback.shared.speechDidEnd() }
+    }
+
+    // Cut off by a newer menu announcement: must release the ducking too (this was missing).
+    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
+        Task { @MainActor in AudioFeedback.shared.speechDidEnd() }
     }
 }
